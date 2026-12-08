@@ -6,7 +6,7 @@ document.querySelectorAll('.portal-showcase').forEach(root=>{
   const status=root.querySelector('.showcase-status');
   const progress=root.querySelector('.showcase-progress span');
   const duration=10000,ready=slides.map(()=>false);
-  let index=0,paused=false,started=false,frame=0,watchdog=0,last=performance.now(),elapsed=0;
+  let index=0,paused=window.matchMedia('(prefers-reduced-motion: reduce)').matches,started=false,frame=0,watchdog=0,last=performance.now(),elapsed=0;
   root.querySelector('.showcase-controls').hidden=false;
   function render(){
     slides.forEach((slide,i)=>{slide.hidden=i!==index});
