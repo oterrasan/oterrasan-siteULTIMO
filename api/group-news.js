@@ -2,13 +2,14 @@ const SOURCE = 'https://www.ovalorcapital.com.br/api/portal-posts?recentes=true&
 const categories = new Set(['economia','negocios','tecnologia','financas','industria']);
 function normalize(data) {
   if (!Array.isArray(data.posts)) throw new Error('Invalid source');
-  return data.posts.filter(p=>categories.has(p.categoria) && p.titulo && p.url && Number.isFinite(Date.parse(p.data))).sort((a,b)=>Date.parse(b.data)-Date.parse(a.data)).slice(0,60).map(p=>{
-    const url = new URL(p.url,'https://www.ovalorcapital.com.br');
+  const counts=new Map();
+  return data.posts.filter(p=>categories.has(p.categoria) && p.titulo && p.url && Number.isFinite(Date.parse(p.data))).sort((a,b)=>Date.parse(b.data)-Date.parse(a.data)).map(p=>{
+    let url;try{url = new URL(p.url,'https://www.ovalorcapital.com.br');}catch{return null;}
     if(url.hostname!=='www.ovalorcapital.com.br' && url.hostname!=='ovalorcapital.com.br') return null;
     if(url.protocol!=='https:')return null;
     let image='';try{const u=new URL(p.imagem);if(u.protocol==='https:')image=u.href;}catch{}
     return {title:String(p.titulo).slice(0,300),url:url.href,image,category:p.categoria,date:p.data};
-  }).filter(Boolean);
+  }).filter(Boolean).filter(p=>{const count=counts.get(p.category)||0;if(count>=12)return false;counts.set(p.category,count+1);return true;});
 }
 async function handler(req,res) {
   if(req.method!=='GET'){res.statusCode=405;res.setHeader('Allow','GET');return res.end();}
