@@ -4,7 +4,9 @@ from http.cookies import SimpleCookie
 from urllib.parse import urlparse,parse_qs
 import pymysql
 
-BASES={'construtoras':'Construtoras','fornecedores':'Fornecedores'}
+BASES={'marketing_online':'Marketing Online','sucesso_cliente':'Sucesso do Cliente','lojas_marketplace':'Lojas do Marketplace','construtoras':'Acervo de construtoras','fornecedores':'Acervo de fornecedores'}
+AREA_SOURCE={'marketing_online':'fornecedores','sucesso_cliente':'fornecedores','lojas_marketplace':'fornecedores'}
+AREA_OWNER={'marketing_online':'AECWEB','sucesso_cliente':'Sucesso do Cliente','lojas_marketplace':'Lojas do Mkplace'}
 KINDS={'notes','tasks','proposals','products','tickets'}
 ROLES={'admin','editor','reader'}
 def password_hash(password):
@@ -80,6 +82,7 @@ class handler(BaseHTTPRequestHandler):
     c.execute('SELECT u.id,u.login,u.name,u.role,u.bases FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=%s AND s.expires_at>UTC_TIMESTAMP() AND u.active=TRUE',(digest,));user=c.fetchone()
     require(user,401,'Entre para acessar o CRM.')
     user['bases']=parse_bases(user['bases'])
+    if user['role']=='admin':user['bases']=list(BASES)
     if action=='logout':
      require(self.command=='POST',405,'Método inválido.');c.execute('DELETE FROM sessions WHERE token_hash=%s',(digest,));return self.send(200,{'ok':True},self.cookie('',0))
     if action=='session':return self.send(200,{'user':user,'bases':{b:BASES[b] for b in user['bases'] if b in BASES}})
@@ -88,9 +91,9 @@ class handler(BaseHTTPRequestHandler):
     if self.command!='GET':require(user['role'] in {'admin','editor'},403,'Seu acesso permite apenas consulta.')
     if action=='dashboard':
      require(self.command=='GET',405,'Método inválido.')
-     c.execute('SELECT source,rows_done,complete,updated_at FROM import_progress WHERE source LIKE %s',(base+'/%',));imports=c.fetchall()
+     c.execute('SELECT source,rows_done,complete,updated_at FROM import_progress WHERE source LIKE %s',(AREA_SOURCE.get(base,base)+'/%',));imports=c.fetchall()
      c.execute('SELECT kind,status,COUNT(*) AS total FROM records WHERE base=%s GROUP BY kind,status',(base,));counts=c.fetchall()
-     return self.send(200,{'imports':imports,'records':counts,'other_access':'Marketing Online e demais áreas: conferência pendente no segundo acesso.'})
+     return self.send(200,{'imports':imports,'records':counts,'other_access':'Cadastro compartilhado entre as áreas de fornecedores. Responsáveis, produtos e novos atendimentos são separados por área. Históricos completos e propostas anteriores continuam em migração.'})
     if action in {'companies','contacts'}:return self.entities(c,user,base,action,query,body)
     if action=='records':return self.records(c,user,base,query,body)
     raise APIError(404,'Recurso não encontrado.')
@@ -108,13 +111,22 @@ class handler(BaseHTTPRequestHandler):
   require(user['role']=='admin',403,'Área restrita à administração.')
   if self.command=='GET':
    c.execute('SELECT id,login,name,role,bases,active FROM users ORDER BY name');return self.send(200,{'items':c.fetchall()})
+  if self.command=='PATCH':
+   ident=clean(body.get('id',''),36);role=body.get('role');bases=body.get('bases',[]);active=body.get('active')
+   require(role in ROLES and isinstance(active,bool) and isinstance(bases,list) and (bases or role=='admin') and all(b in BASES for b in bases),400,'Confira perfil, áreas e situação do usuário.')
+   require(ident!=user['id'],400,'Use outro master para alterar seu próprio perfil ou acesso.')
+   c.execute('SELECT id FROM users WHERE id=%s',(ident,));require(c.fetchone(),404,'Usuário não encontrado.')
+   c.execute('UPDATE users SET role=%s,bases=%s,active=%s WHERE id=%s',(role,json.dumps(bases),active,ident))
+   c.execute('DELETE FROM sessions WHERE user_id=%s',(ident,))
+   self.audit(c,user,'update_user_access',ident);return self.send(200,{'ok':True})
   require(self.command=='POST',405,'Método inválido.')
   login=clean(body.get('login',''),100);name=clean(body.get('name',''),200);password=clean(body.get('password',''),256);role=body.get('role');bases=body.get('bases',[])
-  require(login and name and len(password)>=14 and role in ROLES and isinstance(bases,list) and bases and all(b in BASES for b in bases),400,'Informe nome, login, senha de pelo menos 14 caracteres, perfil e bases.')
+  require(login and name and len(password)>=14 and role in ROLES and isinstance(bases,list) and (bases or role=='admin') and all(b in BASES for b in bases),400,'Informe nome, login, senha de pelo menos 14 caracteres, perfil e bases.')
   c.execute('SELECT id FROM users WHERE login=%s',(login,));require(not c.fetchone(),409,'Este login já existe.')
   c.execute('INSERT INTO users(id,login,name,password_hash,role,bases) VALUES(%s,%s,%s,%s,%s,%s)',(str(uuid.uuid4()),login,name,password_hash(password),role,json.dumps(bases)))
   self.audit(c,user,'create_user',login);return self.send(201,{'ok':True})
  def entities(self,c,user,base,table,query,body):
+  area=base; base=AREA_SOURCE.get(area,area)
   ident=query.get('id','');iscompany=table=='companies'
   fields=['name','legal_name','city','state','document','phone','email','owner','sector'] if iscompany else ['name','role','phone','email']
   if self.command=='GET':
@@ -124,6 +136,13 @@ class handler(BaseHTTPRequestHandler):
      c.execute('SELECT p.id,p.name,p.role,p.phone,p.email FROM company_contacts l JOIN contacts p ON p.base=l.base AND p.id=l.contact_id WHERE l.base=%s AND l.company_id=%s ORDER BY p.name LIMIT 1000',(base,ident));row['contacts']=c.fetchall()
     else:
      c.execute('SELECT p.id,p.name,p.city,p.state FROM company_contacts l JOIN companies p ON p.base=l.base AND p.id=l.company_id WHERE l.base=%s AND l.contact_id=%s LIMIT 1000',(base,ident));row['companies']=c.fetchall()
+    if area in AREA_SOURCE and iscompany:
+     c.execute('SELECT owner_name FROM company_area WHERE area=%s AND source_base=%s AND company_id=%s',(area,base,ident));assignment=c.fetchone()
+     row['owner']=assignment['owner_name'] if assignment else 'Não identificado na extração'
+     row['details']['responsavel']=row['owner']
+    if user['role']!='admin':
+     row['details'].pop('raw',None)
+    row['area']=area
     return self.send(200,row)
    offset=pagination(query);q=clean(query.get('q',''),100);where='base=%s';args=[base]
    if q:
@@ -131,9 +150,15 @@ class handler(BaseHTTPRequestHandler):
     where+=" AND (name LIKE %s ESCAPE '!' OR "+('document' if iscompany else 'email')+" LIKE %s ESCAPE '!')";args.extend([q,q])
    if iscompany and query.get('state'):where+=' AND state=%s';args.append(clean(query['state'],32))
    c.execute('SELECT id,'+','.join(fields)+' FROM '+table+' WHERE '+where+' ORDER BY name,id LIMIT 51 OFFSET %s',tuple(args+[offset]));rows=c.fetchall()
+   if area in AREA_SOURCE and iscompany and rows:
+    c.execute('SELECT company_id,owner_name FROM company_area WHERE area=%s AND source_base=%s AND company_id IN ('+','.join(['%s']*len(rows))+')',(area,base,*[r['id'] for r in rows]));owners={r['company_id']:r['owner_name'] for r in c.fetchall()}
+    for row in rows:row['owner']=owners.get(row['id'],'Não identificado na extração')
    return self.send(200,{'items':rows[:50],'has_more':len(rows)>50,'offset':offset,'limit':50})
   require(self.command in {'POST','PATCH'},405,'Método inválido.');require(body.get('name'),400,'Informe o nome.')
+  require(user['role']=='admin',403,'Somente o master pode alterar cadastros compartilhados. Atendimentos podem ser registrados na sua área.')
   values={f:clean(body.get(f,''),10000 if f=='legal_name' else (500 if f in {'name','email','role'} else (32 if f=='state' else 100 if f=='document' else 255))) for f in fields}
+  area_owner=values.get('owner','')
+  if area in AREA_SOURCE and iscompany:fields.remove('owner');values.pop('owner')
   if self.command=='PATCH':
    require(ident,400,'Informe o cadastro.');c.execute('SELECT id FROM '+table+' WHERE base=%s AND id=%s',(base,ident));require(c.fetchone(),404,'Cadastro não encontrado.')
    c.execute('UPDATE '+table+' SET '+','.join(f+'=%s' for f in fields)+' WHERE base=%s AND id=%s',tuple(values.values())+(base,ident))
@@ -144,7 +169,9 @@ class handler(BaseHTTPRequestHandler):
    ident='new-'+str(uuid.uuid4());c.execute('INSERT INTO '+table+' (base,id,'+','.join(fields)+',payload) VALUES('+','.join(['%s']*(len(fields)+3))+')',(base,ident,*values.values(),pack({'created_in':'Jarvis'})))
    if company_id:
     c.execute('INSERT INTO company_contacts(base,company_id,contact_id) VALUES(%s,%s,%s)',(base,company_id,ident))
-  self.audit(c,user,'save_'+table,base+':'+ident);return self.send(200,{'ok':True,'id':ident})
+  if area in AREA_SOURCE and iscompany:
+   c.execute('INSERT INTO company_area(area,source_base,company_id,owner_name) VALUES(%s,%s,%s,%s) ON DUPLICATE KEY UPDATE owner_name=VALUES(owner_name)',(area,base,ident,area_owner))
+  self.audit(c,user,'save_'+table,area+':'+ident);return self.send(200,{'ok':True,'id':ident})
  def records(self,c,user,base,query,body):
   kind=query.get('kind','');require(kind in KINDS,400,'Área inválida.')
   if self.command=='GET':
@@ -158,7 +185,7 @@ class handler(BaseHTTPRequestHandler):
   amount=decimal.Decimal(str(body.get('amount') or '0'));require(amount.is_finite() and 0<=amount<10**15,400,'Valor inválido.')
   company_id=clean(body.get('company_id',''),64) or None
   if company_id:
-   c.execute('SELECT id FROM companies WHERE base=%s AND id=%s',(base,company_id));require(c.fetchone(),400,'Empresa não encontrada nesta base.')
+   c.execute('SELECT id FROM companies WHERE base=%s AND id=%s',(AREA_SOURCE.get(base,base),company_id));require(c.fetchone(),400,'Empresa não encontrada nesta base.')
   ident=query.get('id','')
   if self.command=='PATCH':
    c.execute('SELECT id FROM records WHERE id=%s AND base=%s AND kind=%s',(ident,base,kind));require(c.fetchone(),404,'Registro não encontrado.')
