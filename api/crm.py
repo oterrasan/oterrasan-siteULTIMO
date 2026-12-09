@@ -175,6 +175,17 @@ class handler(BaseHTTPRequestHandler):
  def records(self,c,user,base,query,body):
   kind=query.get('kind','');require(kind in KINDS,400,'Área inválida.')
   if self.command=='GET':
+   if query.get('id'):
+    c.execute('SELECT * FROM records WHERE id=%s AND base=%s AND kind=%s',(query['id'],base,kind));row=c.fetchone();require(row,404,'Registro não encontrado.')
+    c.execute('SELECT payload FROM record_source_details WHERE record_id=%s AND base=%s',(row['id'],base));source=c.fetchone();row['source_details']=unpack(source['payload']) if source else None
+    c.execute('SELECT name FROM companies WHERE base=%s AND id=%s',(AREA_SOURCE.get(base,base),row['company_id']));company=c.fetchone();row['company_name']=company['name'] if company else ''
+    if row['source_details']:
+     for field in row['source_details'].get('fields',[]):
+      if field['label'].isdigit():field['label']='Quantidade'
+     ids=row['source_details'].get('contact_ids',[]);row['source_details']['contacts']=[]
+     if ids:
+      c.execute('SELECT id,name,role FROM contacts WHERE base=%s AND id IN ('+','.join(['%s']*len(ids))+')',[AREA_SOURCE.get(base,base)]+ids);row['source_details']['contacts']=c.fetchall()
+    return self.send(200,row)
    args=[base,kind];where='base=%s AND kind=%s'
    if query.get('company_id'):where+=' AND company_id=%s';args.append(query['company_id'])
    if query.get('q'):
