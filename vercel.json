@@ -1,0 +1,27 @@
+{
+  "functions": {
+    "api/crm.py": {
+      "maxDuration": 30,
+      "excludeFiles": "{assets/**,crm/**,crm-v2/**,**/*.html,**/*.csv,**/*.sqlite*,**/*.jsonl,**/*.xlsx,**/*.zip,**/*.gz}"
+    }
+  },
+  "headers": [
+    {
+      "source": "/crm/:path*",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "SAMEORIGIN"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
+        }
+      ]
+    }
+  ]
+}

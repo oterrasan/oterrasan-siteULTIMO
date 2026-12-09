@@ -1,0 +1,168 @@
+import os,json,ssl,gzip,hashlib,hmac,secrets,uuid,datetime,decimal
+from http.server import BaseHTTPRequestHandler
+from http.cookies import SimpleCookie
+from urllib.parse import urlparse,parse_qs
+import pymysql
+
+BASES={'construtoras':'Construtoras','fornecedores':'Fornecedores'}
+KINDS={'notes','tasks','proposals','products','tickets'}
+ROLES={'admin','editor','reader'}
+def password_hash(password):
+ salt=secrets.token_hex(16)
+ return 'pbkdf2$600000$'+salt+'$'+hashlib.pbkdf2_hmac('sha256',password.encode(),bytes.fromhex(salt),600000).hex()
+def verify_password(password,encoded):
+ try:
+  algo,n,salt,digest=encoded.split('$')
+  return algo=='pbkdf2' and hmac.compare_digest(hashlib.pbkdf2_hmac('sha256',password.encode(),bytes.fromhex(salt),int(n)).hex(),digest)
+ except (ValueError,TypeError):return False
+def connect():
+ return pymysql.connect(host=os.environ['CRM_DB_HOST'],port=int(os.environ.get('CRM_DB_PORT','4000')),user=os.environ['CRM_DB_USER'],password=os.environ['CRM_DB_PASSWORD'],database='jarvis',ssl=ssl.create_default_context(),connect_timeout=15,read_timeout=20,write_timeout=20,autocommit=True,charset='utf8mb4',cursorclass=pymysql.cursors.DictCursor)
+def unpack(data):return json.loads(gzip.decompress(data))
+def pack(data):return gzip.compress(json.dumps(data,ensure_ascii=False,separators=(',',':')).encode(),mtime=0)
+def json_value(v):
+ if isinstance(v,(datetime.datetime,datetime.date)):return v.isoformat()
+ if isinstance(v,decimal.Decimal):return str(v)
+ raise TypeError(type(v).__name__)
+class APIError(Exception):
+ def __init__(self,status,message):self.status=status;self.message=message
+def require(condition,status,message):
+ if not condition:raise APIError(status,message)
+def clean(value,limit=500):
+ require(isinstance(value,str) and len(value)<=limit,400,'Valor inválido ou muito longo.')
+ return value.strip()
+def parse_bases(value):return json.loads(value) if isinstance(value,str) else value
+def pagination(query):
+ try:offset=int(query.get('offset','0'))
+ except ValueError:raise APIError(400,'Página inválida.')
+ require(0<=offset<=1000000,400,'Página inválida.')
+ return offset
+class handler(BaseHTTPRequestHandler):
+ def log_message(self,*args):pass
+ def send(self,status,data,cookie=None):
+  body=json.dumps(data,ensure_ascii=False,default=json_value).encode()
+  self.send_response(status)
+  for k,v in {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'same-origin'}.items():self.send_header(k,v)
+  if cookie:self.send_header('Set-Cookie',cookie)
+  self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
+ def do_GET(self):self.run_api()
+ def do_POST(self):self.run_api()
+ def do_PATCH(self):self.run_api()
+ def do_DELETE(self):self.send(405,{'error':'Exclusão não disponível. Use o arquivamento.'})
+ def run_api(self):
+  db=None
+  try:
+   query={k:v[-1] for k,v in parse_qs(urlparse(self.path).query).items()};action=query.get('action','session')
+   body={}
+   if self.command!='GET':
+    origins=set(os.environ.get('CRM_ALLOWED_ORIGINS','https://www.grupoterrasan.com.br,https://grupoterrasan.com.br').split(','))
+    require(self.headers.get('Origin') in origins,403,'Origem não autorizada.')
+    require(self.headers.get('Content-Type','').split(';')[0]=='application/json',415,'Envie JSON.')
+    length=int(self.headers.get('Content-Length','0'));require(0<length<=65536,413,'Requisição muito grande.')
+    body=json.loads(self.rfile.read(length));require(isinstance(body,dict),400,'Requisição inválida.')
+   db=connect()
+   with db.cursor() as c:
+    if action=='login':
+     require(self.command=='POST',405,'Método inválido.')
+     login=clean(body.get('login',''),100).lower();password=clean(body.get('password',''),256)
+     bucket=hashlib.sha256(('login:'+login).encode()).hexdigest()
+     c.execute('INSERT INTO login_attempts(bucket,attempts,window_start) VALUES(%s,1,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE attempts=IF(window_start<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 15 MINUTE),1,attempts+1),window_start=IF(window_start<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 15 MINUTE),UTC_TIMESTAMP(),window_start)',(bucket,))
+     c.execute('SELECT attempts FROM login_attempts WHERE bucket=%s',(bucket,));require(c.fetchone()['attempts']<=10,429,'Muitas tentativas. Aguarde 15 minutos.')
+     c.execute('SELECT * FROM users WHERE login=%s AND active=TRUE',(login,));user=c.fetchone()
+     encoded=user['password_hash'] if user else 'pbkdf2$600000$'+'00'*16+'$'+'00'*32
+     valid=verify_password(password,encoded);require(user and valid,401,'Login ou senha incorretos.')
+     c.execute('DELETE FROM login_attempts WHERE bucket=%s',(bucket,))
+     c.execute('DELETE FROM sessions WHERE expires_at<UTC_TIMESTAMP()')
+     token=secrets.token_urlsafe(32)
+     c.execute('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(%s,%s,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 8 HOUR))',(hashlib.sha256(token.encode()).hexdigest(),user['id']))
+     return self.send(200,{'ok':True},self.cookie(token))
+    cookies=SimpleCookie();cookies.load(self.headers.get('Cookie',''));token=cookies['jarvis_session'].value if 'jarvis_session' in cookies else ''
+    digest=hashlib.sha256(token.encode()).hexdigest()
+    c.execute('SELECT u.id,u.login,u.name,u.role,u.bases FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=%s AND s.expires_at>UTC_TIMESTAMP() AND u.active=TRUE',(digest,));user=c.fetchone()
+    require(user,401,'Entre para acessar o CRM.')
+    user['bases']=parse_bases(user['bases'])
+    if action=='logout':
+     require(self.command=='POST',405,'Método inválido.');c.execute('DELETE FROM sessions WHERE token_hash=%s',(digest,));return self.send(200,{'ok':True},self.cookie('',0))
+    if action=='session':return self.send(200,{'user':user,'bases':{b:BASES[b] for b in user['bases'] if b in BASES}})
+    if action=='users':return self.users(c,user,body)
+    base=query.get('base','');require(base in BASES and base in user['bases'],403,'Sem acesso a esta base.')
+    if self.command!='GET':require(user['role'] in {'admin','editor'},403,'Seu acesso permite apenas consulta.')
+    if action=='dashboard':
+     require(self.command=='GET',405,'Método inválido.')
+     c.execute('SELECT source,rows_done,complete,updated_at FROM import_progress WHERE source LIKE %s',(base+'/%',));imports=c.fetchall()
+     c.execute('SELECT kind,status,COUNT(*) AS total FROM records WHERE base=%s GROUP BY kind,status',(base,));counts=c.fetchall()
+     return self.send(200,{'imports':imports,'records':counts,'other_access':'Marketing Online e demais áreas: conferência pendente no segundo acesso.'})
+    if action in {'companies','contacts'}:return self.entities(c,user,base,action,query,body)
+    if action=='records':return self.records(c,user,base,query,body)
+    raise APIError(404,'Recurso não encontrado.')
+  except APIError as e:self.send(e.status,{'error':e.message})
+  except (ValueError,KeyError,TypeError,json.JSONDecodeError,decimal.InvalidOperation):self.send(400,{'error':'Dados inválidos. Confira os campos.'})
+  except Exception as e:
+   print('CRM error:',type(e).__name__,flush=True);self.send(503,{'error':'Não foi possível concluir. Tente novamente em instantes.'})
+  finally:
+   if db:db.close()
+ def cookie(self,token,age=28800):
+  secure='' if os.environ.get('CRM_LOCAL')=='1' else '; Secure'
+  return f'jarvis_session={token}; Path=/api/crm; HttpOnly; SameSite=Strict; Max-Age={age}'+secure
+ def audit(self,c,user,action,entity):c.execute('INSERT INTO audit_log(user_id,action,entity) VALUES(%s,%s,%s)',(user['id'],action,entity[:100]))
+ def users(self,c,user,body):
+  require(user['role']=='admin',403,'Área restrita à administração.')
+  if self.command=='GET':
+   c.execute('SELECT id,login,name,role,bases,active FROM users ORDER BY name');return self.send(200,{'items':c.fetchall()})
+  require(self.command=='POST',405,'Método inválido.')
+  login=clean(body.get('login',''),100);name=clean(body.get('name',''),200);password=clean(body.get('password',''),256);role=body.get('role');bases=body.get('bases',[])
+  require(login and name and len(password)>=14 and role in ROLES and isinstance(bases,list) and bases and all(b in BASES for b in bases),400,'Informe nome, login, senha de pelo menos 14 caracteres, perfil e bases.')
+  c.execute('SELECT id FROM users WHERE login=%s',(login,));require(not c.fetchone(),409,'Este login já existe.')
+  c.execute('INSERT INTO users(id,login,name,password_hash,role,bases) VALUES(%s,%s,%s,%s,%s,%s)',(str(uuid.uuid4()),login,name,password_hash(password),role,json.dumps(bases)))
+  self.audit(c,user,'create_user',login);return self.send(201,{'ok':True})
+ def entities(self,c,user,base,table,query,body):
+  ident=query.get('id','');iscompany=table=='companies'
+  fields=['name','legal_name','city','state','document','phone','email','owner','sector'] if iscompany else ['name','role','phone','email']
+  if self.command=='GET':
+   if ident:
+    c.execute('SELECT * FROM '+table+' WHERE base=%s AND id=%s',(base,ident));row=c.fetchone();require(row,404,'Cadastro não encontrado.');row['details']=unpack(row.pop('payload'))
+    if iscompany:
+     c.execute('SELECT p.id,p.name,p.role,p.phone,p.email FROM company_contacts l JOIN contacts p ON p.base=l.base AND p.id=l.contact_id WHERE l.base=%s AND l.company_id=%s ORDER BY p.name LIMIT 1000',(base,ident));row['contacts']=c.fetchall()
+    else:
+     c.execute('SELECT p.id,p.name,p.city,p.state FROM company_contacts l JOIN companies p ON p.base=l.base AND p.id=l.company_id WHERE l.base=%s AND l.contact_id=%s LIMIT 1000',(base,ident));row['companies']=c.fetchall()
+    return self.send(200,row)
+   offset=pagination(query);q=clean(query.get('q',''),100);where='base=%s';args=[base]
+   if q:
+    q=q.replace('!','!!').replace('%','!%').replace('_','!_')+'%'
+    where+=" AND (name LIKE %s ESCAPE '!' OR "+('document' if iscompany else 'email')+" LIKE %s ESCAPE '!')";args.extend([q,q])
+   if iscompany and query.get('state'):where+=' AND state=%s';args.append(clean(query['state'],32))
+   c.execute('SELECT id,'+','.join(fields)+' FROM '+table+' WHERE '+where+' ORDER BY name,id LIMIT 51 OFFSET %s',tuple(args+[offset]));rows=c.fetchall()
+   return self.send(200,{'items':rows[:50],'has_more':len(rows)>50,'offset':offset,'limit':50})
+  require(self.command in {'POST','PATCH'},405,'Método inválido.');require(body.get('name'),400,'Informe o nome.')
+  values={f:clean(body.get(f,''),10000 if f=='legal_name' else (500 if f in {'name','email','role'} else (32 if f=='state' else 100 if f=='document' else 255))) for f in fields}
+  if self.command=='PATCH':
+   require(ident,400,'Informe o cadastro.');c.execute('SELECT id FROM '+table+' WHERE base=%s AND id=%s',(base,ident));require(c.fetchone(),404,'Cadastro não encontrado.')
+   c.execute('UPDATE '+table+' SET '+','.join(f+'=%s' for f in fields)+' WHERE base=%s AND id=%s',tuple(values.values())+(base,ident))
+  else:
+   company_id=None
+   if not iscompany and body.get('company_id'):
+    company_id=clean(body['company_id'],64);c.execute('SELECT id FROM companies WHERE base=%s AND id=%s',(base,company_id));require(c.fetchone(),400,'Empresa não encontrada.')
+   ident='new-'+str(uuid.uuid4());c.execute('INSERT INTO '+table+' (base,id,'+','.join(fields)+',payload) VALUES('+','.join(['%s']*(len(fields)+3))+')',(base,ident,*values.values(),pack({'created_in':'Jarvis'})))
+   if company_id:
+    c.execute('INSERT INTO company_contacts(base,company_id,contact_id) VALUES(%s,%s,%s)',(base,company_id,ident))
+  self.audit(c,user,'save_'+table,base+':'+ident);return self.send(200,{'ok':True,'id':ident})
+ def records(self,c,user,base,query,body):
+  kind=query.get('kind','');require(kind in KINDS,400,'Área inválida.')
+  if self.command=='GET':
+   args=[base,kind];where='base=%s AND kind=%s'
+   if query.get('company_id'):where+=' AND company_id=%s';args.append(query['company_id'])
+   if query.get('q'):
+    where+=" AND title LIKE %s ESCAPE '!'";args.append('%'+clean(query['q'],100).replace('!','!!').replace('%','!%').replace('_','!_')+'%')
+   c.execute('SELECT * FROM records WHERE '+where+' ORDER BY updated_at DESC LIMIT 201',args);rows=c.fetchall();return self.send(200,{'items':rows[:200],'has_more':len(rows)>200})
+  require(self.command in {'POST','PATCH'},405,'Método inválido.')
+  title=clean(body.get('title',''));require(title,400,'Informe o título.');status=clean(body.get('status','Aberto'),40);content=clean(body.get('body',''),20000);due=clean(body.get('due_date',''),32)
+  amount=decimal.Decimal(str(body.get('amount') or '0'));require(amount.is_finite() and 0<=amount<10**15,400,'Valor inválido.')
+  company_id=clean(body.get('company_id',''),64) or None
+  if company_id:
+   c.execute('SELECT id FROM companies WHERE base=%s AND id=%s',(base,company_id));require(c.fetchone(),400,'Empresa não encontrada nesta base.')
+  ident=query.get('id','')
+  if self.command=='PATCH':
+   c.execute('SELECT id FROM records WHERE id=%s AND base=%s AND kind=%s',(ident,base,kind));require(c.fetchone(),404,'Registro não encontrado.')
+   c.execute('UPDATE records SET title=%s,status=%s,body=%s,due_date=%s,amount=%s,company_id=%s WHERE id=%s AND base=%s AND kind=%s',(title,status,content,due,amount,company_id,ident,base,kind))
+  else:
+   ident=str(uuid.uuid4());c.execute('INSERT INTO records(id,base,kind,company_id,title,status,body,due_date,amount,created_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)',(ident,base,kind,company_id,title,status,content,due,amount,user['id']))
+  self.audit(c,user,'save_'+kind,ident);return self.send(200,{'ok':True,'id':ident})
