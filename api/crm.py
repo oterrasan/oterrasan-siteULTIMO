@@ -180,7 +180,12 @@ class handler(BaseHTTPRequestHandler):
    if query.get('q'):
     where+=" AND title LIKE %s ESCAPE '!'";args.append('%'+clean(query['q'],100).replace('!','!!').replace('%','!%').replace('_','!_')+'%')
    page_offset=pagination(query)
-   c.execute('SELECT * FROM records WHERE '+where+' ORDER BY updated_at DESC,id DESC LIMIT 51 OFFSET %s',args+[page_offset]);rows=c.fetchall();return self.send(200,{'items':rows[:50],'has_more':len(rows)>50,'offset':page_offset})
+   c.execute('SELECT * FROM records WHERE '+where+' ORDER BY updated_at DESC,id DESC LIMIT 51 OFFSET %s',args+[page_offset]);rows=c.fetchall();items=rows[:50]
+   company_ids=list({r['company_id'] for r in items if r['company_id']});companies={}
+   if company_ids:
+    c.execute('SELECT id,name FROM companies WHERE base=%s AND id IN ('+','.join(['%s']*len(company_ids))+')',[AREA_SOURCE.get(base,base)]+company_ids);companies={r['id']:r['name'] for r in c.fetchall()}
+   for item in items:item['company_name']=companies.get(item['company_id'],'')
+   return self.send(200,{'items':items,'has_more':len(rows)>50,'offset':page_offset})
   require(self.command in {'POST','PATCH'},405,'Método inválido.')
   title=clean(body.get('title',''));require(title,400,'Informe o título.');status=clean(body.get('status','Aberto'),40);content=clean(body.get('body',''),20000);due=clean(body.get('due_date',''),32)
   amount=decimal.Decimal(str(body.get('amount') or '0'));require(amount.is_finite() and 0<=amount<10**15,400,'Valor inválido.')
