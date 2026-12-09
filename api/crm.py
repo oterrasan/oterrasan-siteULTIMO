@@ -179,7 +179,8 @@ class handler(BaseHTTPRequestHandler):
    if query.get('company_id'):where+=' AND company_id=%s';args.append(query['company_id'])
    if query.get('q'):
     where+=" AND title LIKE %s ESCAPE '!'";args.append('%'+clean(query['q'],100).replace('!','!!').replace('%','!%').replace('_','!_')+'%')
-   c.execute('SELECT * FROM records WHERE '+where+' ORDER BY updated_at DESC LIMIT 201',args);rows=c.fetchall();return self.send(200,{'items':rows[:200],'has_more':len(rows)>200})
+   page_offset=pagination(query)
+   c.execute('SELECT * FROM records WHERE '+where+' ORDER BY updated_at DESC,id DESC LIMIT 51 OFFSET %s',args+[page_offset]);rows=c.fetchall();return self.send(200,{'items':rows[:50],'has_more':len(rows)>50,'offset':page_offset})
   require(self.command in {'POST','PATCH'},405,'Método inválido.')
   title=clean(body.get('title',''));require(title,400,'Informe o título.');status=clean(body.get('status','Aberto'),40);content=clean(body.get('body',''),20000);due=clean(body.get('due_date',''),32)
   amount=decimal.Decimal(str(body.get('amount') or '0'));require(amount.is_finite() and 0<=amount<10**15,400,'Valor inválido.')
