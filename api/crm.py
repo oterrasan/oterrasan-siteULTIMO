@@ -7,6 +7,10 @@ import pymysql
 BASES={'marketing_online':'Marketing Online','sucesso_cliente':'Sucesso do Cliente','lojas_marketplace':'Lojas do Marketplace','construtoras':'Acervo de construtoras','fornecedores':'Acervo de fornecedores'}
 AREA_SOURCE={'marketing_online':'fornecedores','sucesso_cliente':'fornecedores','lojas_marketplace':'fornecedores'}
 AREA_OWNER={'marketing_online':'AECWEB','sucesso_cliente':'Sucesso do Cliente','lojas_marketplace':'Lojas do Mkplace'}
+CONSTRUCTION_AREAS={'rede_obras':'Rede de Obras','construcompras':'Construcompras Construtor','construmanager':'Construmanager','facilities':'Manutenção & Facilities','construpoint':'Construpoint'}
+BASES.update(CONSTRUCTION_AREAS)
+AREA_SOURCE.update({area:'construtoras' for area in CONSTRUCTION_AREAS})
+AREA_OWNER.update(CONSTRUCTION_AREAS)
 KINDS={'notes','tasks','proposals','products','tickets'}
 ROLES={'admin','editor','reader'}
 def password_hash(password):
@@ -93,7 +97,7 @@ class handler(BaseHTTPRequestHandler):
      require(self.command=='GET',405,'Método inválido.')
      c.execute('SELECT source,rows_done,complete,updated_at FROM import_progress WHERE source LIKE %s',(AREA_SOURCE.get(base,base)+'/%',));imports=c.fetchall()
      c.execute('SELECT kind,status,COUNT(*) AS total FROM records WHERE base=%s GROUP BY kind,status',(base,));counts=c.fetchall()
-     return self.send(200,{'imports':imports,'records':counts,'other_access':'Cadastro compartilhado entre as áreas de fornecedores. Responsáveis, produtos e novos atendimentos são separados por área. Históricos completos e propostas anteriores continuam em migração.'})
+     return self.send(200,{'imports':imports,'records':counts,'other_access':'Empresas e contatos compartilham o cadastro da sua origem. Responsáveis, produtos e atendimentos são separados por área. A migração está em andamento; responsável não identificado indica vínculo ainda não conferido.'})
     if action in {'companies','contacts'}:return self.entities(c,user,base,action,query,body)
     if action=='records':return self.records(c,user,base,query,body)
     raise APIError(404,'Recurso não encontrado.')
