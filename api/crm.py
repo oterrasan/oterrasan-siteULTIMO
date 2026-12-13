@@ -55,6 +55,9 @@ def record_filter(base,query,kind=None):
  if kind:where.append('kind=%s');args.append(kind)
  if query.get('company_id'):where.append('company_id=%s');args.append(clean(query['company_id'],64))
  if query.get('status'):where.append('status=%s');args.append(clean(query['status'],40))
+ if query.get('only_open')=='1':where.append("status NOT IN ('Concluído','Concluída','Arquivado','Cancelado','Contratado','Perdido','Descartado')")
+ if query.get('assignee_id'):
+  where.append('EXISTS (SELECT 1 FROM record_operations ro WHERE ro.record_id=records.id AND ro.base=records.base AND ro.assignee_id=%s)');args.append(clean(query['assignee_id'],36))
  if query.get('q'):
   where.append("title LIKE %s ESCAPE '!'");args.append('%'+clean(query['q'],100).replace('!','!!').replace('%','!%').replace('_','!_')+'%')
  date_field=query.get('date_field','updated_at')
@@ -253,6 +256,13 @@ class handler(BaseHTTPRequestHandler):
    if company_ids:
     c.execute('SELECT id,name FROM companies WHERE base=%s AND id IN ('+','.join(['%s']*len(company_ids))+')',[AREA_SOURCE.get(base,base)]+company_ids);companies={r['id']:r['name'] for r in c.fetchall()}
    for item in items:item['company_name']=companies.get(item['company_id'],'')
+   if items:
+    c.execute('SELECT record_id,payload FROM record_operations WHERE base=%s AND record_id IN ('+','.join(['%s']*len(items))+')',[base]+[r['id'] for r in items]);operations={r['record_id']:unpack(r['payload']) for r in c.fetchall()}
+    ids=list({r.get('assignee_id') for r in operations.values() if r.get('assignee_id')});people={}
+    if ids:
+     c.execute('SELECT id,name FROM users WHERE id IN ('+','.join(['%s']*len(ids))+')',ids);people={r['id']:r['name'] for r in c.fetchall()}
+    for item in items:
+     op=operations.get(item['id'],{});item.update(operation=op,assignee_name=people.get(op.get('assignee_id'),''))
    return self.send(200,{'items':items,'has_more':len(rows)>50,'offset':page_offset})
   require(self.command in {'POST','PATCH'},405,'Método inválido.')
   title=clean(body.get('title',''));require(title,400,'Informe o título.');status=clean(body.get('status','Aberto'),40);content=clean(body.get('body',''),20000);due=clean(body.get('due_date',''),32)
@@ -273,7 +283,7 @@ class handler(BaseHTTPRequestHandler):
   else:
    ident=str(uuid.uuid4());c.execute('INSERT INTO records(id,base,kind,company_id,title,status,body,due_date,amount,created_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)',(ident,base,kind,company_id,title,status,content,due,amount,user['id']))
   if operation is not None:
-   c.execute('INSERT INTO record_operations(record_id,base,payload) VALUES(%s,%s,%s) ON DUPLICATE KEY UPDATE payload=VALUES(payload)',(ident,base,pack(operation)))
+   c.execute('INSERT INTO record_operations(record_id,base,payload,assignee_id,contact_method,activity_date) VALUES(%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE payload=VALUES(payload),assignee_id=VALUES(assignee_id),contact_method=VALUES(contact_method),activity_date=VALUES(activity_date)',(ident,base,pack(operation),operation.get('assignee_id',''),operation.get('contact_method',''),operation.get('activity_date') or None))
   self.audit(c,user,'save_'+kind,ident);c.connection.commit();return self.send(200,{'ok':True,'id':ident})
 
  def operators(self,c,base):
@@ -282,7 +292,9 @@ class handler(BaseHTTPRequestHandler):
 
  def validate_operation(self,c,base,company_id,value):
   require(isinstance(value,dict),400,'Detalhes inválidos.')
-  result={k:clean(value.get(k,''),500 if k=='competitor' else 64) for k in ['assignee_id','contact_id','product_id','priority','stage','probability','quantity','unit_price','start_time','competitor']}
+  result={k:clean(value.get(k,''),500 if k=='competitor' else 64) for k in ['assignee_id','contact_id','product_id','priority','stage','probability','quantity','unit_price','start_time','competitor','contact_method','activity_date']}
+  require(not result['contact_method'] or result['contact_method'] in ['WhatsApp','E-mail','Reunião online','Nenhum','Tel + E-mail','Telefonema','Visita'],400,'Tipo de contato inválido.')
+  if result['activity_date']:result['activity_date']=iso_date(result['activity_date'])
   if result['assignee_id']:require(result['assignee_id'] in {r['id'] for r in self.operators(c,base)},400,'Responsável sem acesso à área.')
   if result['contact_id']:
    require(company_id,400,'Selecione a empresa antes do contato.')
@@ -341,6 +353,10 @@ class handler(BaseHTTPRequestHandler):
   require(self.command=='GET',405,'Método inválido.')
   start=iso_date(query.get('from') or datetime.date.today().replace(day=1).isoformat());end=iso_date(query.get('to') or datetime.date.today().isoformat());require(start<=end and end<'9999-12-31',400,'Período inválido.')
   until=(datetime.date.fromisoformat(end)+datetime.timedelta(days=1)).isoformat()
-  c.execute("SELECT u.name,r.kind,COUNT(*) total FROM audit_log a JOIN records r ON r.id=a.entity JOIN users u ON u.id=a.user_id WHERE r.base=%s AND a.action=CONCAT('save_',r.kind) AND a.created_at>=%s AND a.created_at<%s GROUP BY u.name,r.kind ORDER BY u.name,r.kind",(base,start,until))
-  return self.send(200,{'items':c.fetchall(),'from':start,'to':end})
+  selected=clean(query.get('assignee_id',''),36)
+  c.execute("SELECT u.name,r.kind,COUNT(*) total FROM audit_log a JOIN records r ON r.id=a.entity JOIN users u ON u.id=a.user_id WHERE r.base=%s AND a.action=CONCAT('save_',r.kind) AND a.created_at>=%s AND a.created_at<%s"+(' AND u.id=%s' if selected else '')+" GROUP BY u.name,r.kind ORDER BY u.name,r.kind",[base,start,until]+([selected] if selected else []));actions=c.fetchall()
+  owner="COALESCE(NULLIF(o.assignee_id,''),r.created_by)"
+  c.execute("SELECT u.name,r.status,COUNT(*) total,SUM(r.amount) amount FROM records r JOIN record_operations o ON o.record_id=r.id AND o.base=r.base LEFT JOIN users u ON u.id="+owner+" WHERE r.base=%s AND r.kind='proposals' AND r.updated_at>=%s AND r.updated_at<%s"+(' AND '+owner+'=%s' if selected else '')+" GROUP BY u.name,r.status ORDER BY u.name,r.status",[base,start,until]+([selected] if selected else []));proposals=c.fetchall()
+  c.execute("SELECT COALESCE(o.activity_date,DATE(r.updated_at)) day,u.name,o.contact_method,COUNT(*) total,COUNT(DISTINCT r.company_id) companies FROM records r JOIN record_operations o ON o.record_id=r.id AND o.base=r.base LEFT JOIN users u ON u.id="+owner+" WHERE r.base=%s AND r.kind='notes' AND COALESCE(o.activity_date,DATE(r.updated_at))>=%s AND COALESCE(o.activity_date,DATE(r.updated_at))<=%s"+(' AND '+owner+'=%s' if selected else '')+" GROUP BY day,u.name,o.contact_method ORDER BY day,u.name,o.contact_method",[base,start,end]+([selected] if selected else []));contacts=c.fetchall()
+  return self.send(200,{'items':actions,'proposals':proposals,'contacts':contacts,'from':start,'to':end})
 
