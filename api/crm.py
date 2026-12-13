@@ -302,27 +302,33 @@ class handler(BaseHTTPRequestHandler):
     for link in c.fetchall():linked.setdefault(link['contact_id'],[]).append({'id':link['id'],'name':link['name']})
     for row in rows:row['companies']=linked.get(row['id'],[])
    return self.send(200,{'items':rows[:limit],'has_more':len(rows)>limit,'offset':offset,'limit':limit,**meta})
-  require(self.command in {'POST','PATCH'},405,'Método inválido.');require(body.get('name'),400,'Informe o nome.')
+  require(self.command in {'POST','PATCH'},405,'Método inválido.')
   require(user['role']=='admin',403,'Somente o master pode alterar cadastros compartilhados. Atendimentos podem ser registrados na sua área.')
-  existing=None
+  def flimit(f):return 10000 if f=='legal_name' else (500 if f in {'name','email','role'} else (32 if f=='state' else 100 if f=='document' else 255))
+  if self.command=='POST':require(body.get('name'),400,'Informe o nome.')
+  elif 'name' in body:require(clean(body['name'],flimit('name')),400,'Informe o nome.')
+  c.connection.begin();existing=None
   if self.command=='PATCH':
    if iscompany:ident=canonical_company(c,base,ident)
-   require(ident,400,'Informe o cadastro.');c.execute('SELECT * FROM '+table+' WHERE base=%s AND id=%s',(base,ident));existing=c.fetchone();require(existing,404,'Cadastro não encontrado.')
-  values={f:(clean(body[f],10000 if f=='legal_name' else (500 if f in {'name','email','role'} else (32 if f=='state' else 100 if f=='document' else 255))) if f in body else (existing[f] or '' if existing else '')) for f in fields}
-  area_owner=values.get('owner','')
-  if area in AREA_SOURCE and iscompany:fields.remove('owner');values.pop('owner')
-  if self.command=='PATCH':
-   c.execute('UPDATE '+table+' SET '+','.join(f+'=%s' for f in fields)+' WHERE base=%s AND id=%s',tuple(values.values())+(base,ident))
+   require(ident,400,'Informe o cadastro.');c.execute('SELECT * FROM '+table+' WHERE base=%s AND id=%s FOR UPDATE',(base,ident));existing=c.fetchone();require(existing,404,'Cadastro não encontrado.')
+   writable=[f for f in fields if not (f=='owner' and area in AREA_SOURCE and iscompany)]
+   sets=[f for f in writable if f in body];values=[clean(body[f],flimit(f)) for f in sets]
+   if sets:c.execute('UPDATE '+table+' SET '+','.join(f+'=%s' for f in sets)+' WHERE base=%s AND id=%s',values+[base,ident])
+   if area in AREA_SOURCE and iscompany and 'owner' in body:
+    c.execute("INSERT INTO company_area(area,source_base,company_id,owner_name,source_kind,snapshot_at) VALUES(%s,%s,%s,%s,'manual',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE owner_name=VALUES(owner_name),source_kind='manual',snapshot_at=UTC_TIMESTAMP()",(area,base,ident,clean(body['owner'],255)))
   else:
+   values={f:clean(body.get(f,''),flimit(f)) for f in fields}
+   area_owner=values.get('owner','')
+   if area in AREA_SOURCE and iscompany:fields.remove('owner');values.pop('owner')
    company_id=None
    if not iscompany and body.get('company_id'):
     company_id=canonical_company(c,base,clean(body['company_id'],64));c.execute('SELECT id FROM companies WHERE base=%s AND id=%s',(base,company_id));require(c.fetchone(),400,'Empresa não encontrada.')
    ident='new-'+str(uuid.uuid4());c.execute('INSERT INTO '+table+' (base,id,'+','.join(fields)+',payload) VALUES('+','.join(['%s']*(len(fields)+3))+')',(base,ident,*values.values(),pack({'created_in':'Jarvis'})))
    if company_id:
     c.execute('INSERT INTO company_contacts(base,company_id,contact_id) VALUES(%s,%s,%s)',(base,company_id,ident))
-  if area in AREA_SOURCE and iscompany:
-   c.execute("INSERT INTO company_area(area,source_base,company_id,owner_name,source_kind,snapshot_at) VALUES(%s,%s,%s,%s,'manual',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE owner_name=VALUES(owner_name),source_kind='manual',snapshot_at=UTC_TIMESTAMP()",(area,base,ident,area_owner))
-  self.audit(c,user,'save_'+table,area+':'+ident);return self.send(200,{'ok':True,'id':ident})
+   if area in AREA_SOURCE and iscompany:
+    c.execute("INSERT INTO company_area(area,source_base,company_id,owner_name,source_kind,snapshot_at) VALUES(%s,%s,%s,%s,'manual',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE owner_name=VALUES(owner_name),source_kind='manual',snapshot_at=UTC_TIMESTAMP()",(area,base,ident,area_owner))
+  self.audit(c,user,'save_'+table,area+':'+ident);c.connection.commit();return self.send(200,{'ok':True,'id':ident})
  def records(self,c,user,base,query,body):
   kind=query.get('kind','');require(kind in KINDS,400,'Área inválida.')
   if self.command=='GET':
@@ -368,30 +374,45 @@ class handler(BaseHTTPRequestHandler):
      op=operations.get(item['id'],{});item.update(operation=op,assignee_name=people.get(op.get('assignee_id'),''))
    return self.send(200,{'items':items,'has_more':len(rows)>limit,'offset':page_offset,**meta})
   require(self.command in {'POST','PATCH'},405,'Método inválido.')
-  ident=query.get('id','');c.connection.begin();existing=None
+  ident=query.get('id','');c.connection.begin()
   if self.command=='PATCH':
    require(ident,400,'Informe o registro.');c.execute('SELECT * FROM records WHERE id=%s AND base=%s AND kind=%s FOR UPDATE',(ident,base,kind));existing=c.fetchone();require(existing,404,'Registro não encontrado.')
-  title=clean(body['title'],500) if 'title' in body else (existing['title'] if existing else '');require(title,400,'Informe o título.')
-  status=clean(body['status'],40) if 'status' in body else (existing['status'] if existing else 'Aberto')
-  content=clean(body['body'],20000) if 'body' in body else (existing['body'] if existing else '')
-  due=clean(body['due_date'],32) if 'due_date' in body else (existing['due_date'] or '' if existing else '')
-  if due:due=iso_date(due)
-  amount=decimal.Decimal(str(body['amount'])) if 'amount' in body else (decimal.Decimal(str(existing['amount'])) if existing else decimal.Decimal('0'))
-  require(amount.is_finite() and 0<=amount<10**15,400,'Valor inválido.')
-  company_id=(clean(body['company_id'],64) or None) if 'company_id' in body else (existing['company_id'] if existing else None)
-  company_id=canonical_company(c,AREA_SOURCE.get(base,base),company_id)
-  if company_id:
-   c.execute('SELECT id FROM companies WHERE base=%s AND id=%s',(AREA_SOURCE.get(base,base),company_id));require(c.fetchone(),400,'Empresa não encontrada nesta base.')
-  operation=body.get('operation')
-  if 'operation' not in body and self.command=='PATCH':
-   c.execute('SELECT payload FROM record_operations WHERE record_id=%s AND base=%s',(ident,base));old_operation=c.fetchone();operation=unpack(old_operation['payload']) if old_operation else None
-  if operation is not None:operation=self.validate_operation(c,base,company_id,operation)
-  if self.command=='PATCH':
-   require(status==existing['status'] or status in RECORD_STATUSES,400,'Selecione uma situação válida.')
-   c.execute('UPDATE records SET title=%s,status=%s,body=%s,due_date=%s,amount=%s,company_id=%s WHERE id=%s AND base=%s AND kind=%s',(title,status,content,due,amount,company_id,ident,base,kind))
+   sets=[];args=[]
+   if 'title' in body:
+    title=clean(body['title'],500);require(title,400,'Informe o título.');sets.append('title=%s');args.append(title)
+   if 'status' in body:
+    status=clean(body['status'],40);require(status==existing['status'] or status in RECORD_STATUSES,400,'Selecione uma situação válida.');sets.append('status=%s');args.append(status)
+   if 'body' in body:sets.append('body=%s');args.append(clean(body['body'],20000))
+   if 'due_date' in body:
+    due=clean(body['due_date'],32)
+    if due:due=iso_date(due)
+    sets.append('due_date=%s');args.append(due)
+   if 'amount' in body:
+    amount=decimal.Decimal(str(body['amount'] or '0'));require(amount.is_finite() and 0<=amount<10**15,400,'Valor inválido.');sets.append('amount=%s');args.append(amount)
+   company_id=existing['company_id']
+   if 'company_id' in body:
+    company_id=clean(body['company_id'],64) or None
+    company_id=canonical_company(c,AREA_SOURCE.get(base,base),company_id)
+    if company_id:
+     c.execute('SELECT id FROM companies WHERE base=%s AND id=%s',(AREA_SOURCE.get(base,base),company_id));require(c.fetchone(),400,'Empresa não encontrada nesta base.')
+    sets.append('company_id=%s');args.append(company_id)
+   if sets:c.execute('UPDATE records SET '+','.join(sets)+' WHERE id=%s AND base=%s AND kind=%s',args+[ident,base,kind])
+   operation=None
+   if 'operation' in body:
+    c.execute('SELECT payload FROM record_operations WHERE record_id=%s AND base=%s',(ident,base));old_operation=c.fetchone();merged=unpack(old_operation['payload']) if old_operation else {}
+    merged.update(body['operation']);operation=self.validate_operation(c,base,company_id,merged)
   else:
+   title=clean(body.get('title',''));require(title,400,'Informe o título.');status=clean(body.get('status','Aberto'),40);content=clean(body.get('body',''),20000);due=clean(body.get('due_date',''),32)
+   if due:due=iso_date(due)
+   amount=decimal.Decimal(str(body.get('amount') or '0'));require(amount.is_finite() and 0<=amount<10**15,400,'Valor inválido.')
+   company_id=clean(body.get('company_id',''),64) or None
+   company_id=canonical_company(c,AREA_SOURCE.get(base,base),company_id)
+   if company_id:
+    c.execute('SELECT id FROM companies WHERE base=%s AND id=%s',(AREA_SOURCE.get(base,base),company_id));require(c.fetchone(),400,'Empresa não encontrada nesta base.')
    require(status in RECORD_STATUSES,400,'Selecione uma situação válida.')
    ident=str(uuid.uuid4());c.execute('INSERT INTO records(id,base,kind,company_id,title,status,body,due_date,amount,created_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)',(ident,base,kind,company_id,title,status,content,due,amount,user['id']))
+   operation=body.get('operation')
+   if operation is not None:operation=self.validate_operation(c,base,company_id,operation)
   if operation is not None:
    c.execute('INSERT INTO record_operations(record_id,base,payload,assignee_id,contact_method,activity_date,stage,temperature,decision_date) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE payload=VALUES(payload),assignee_id=VALUES(assignee_id),contact_method=VALUES(contact_method),activity_date=VALUES(activity_date),stage=VALUES(stage),temperature=VALUES(temperature),decision_date=VALUES(decision_date)',(ident,base,pack(operation),operation.get('assignee_id',''),operation.get('contact_method',''),operation.get('activity_date') or None,operation.get('stage',''),operation.get('temperature',''),operation.get('decision_date') or None))
   self.audit(c,user,'save_'+kind,ident);c.connection.commit();return self.send(200,{'ok':True,'id':ident})
