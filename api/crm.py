@@ -51,6 +51,15 @@ def iso_date(value):
  require(parsed.isoformat()==value,400,'Informe a data no formato ano-mês-dia.')
  return value
 
+def valid_cnpj(doc):
+ if len(doc)!=14 or doc==doc[0]*14:return False
+ def digit(nums,weights):
+  r=sum(int(n)*w for n,w in zip(nums,weights))%11
+  return '0' if r<2 else str(11-r)
+ d1=digit(doc[:12],[5,4,3,2,9,8,7,6,5,4,3,2])
+ if d1!=doc[12]:return False
+ return digit(doc[:12]+d1,[6,5,4,3,2,9,8,7,6,5,4,3,2])==doc[13]
+
 def canonical_company(c,base,ident):
  if not ident:return ident
  c.execute('SELECT target_id FROM company_alias WHERE base=%s AND source_id=%s',(base,ident));alias=c.fetchone()
@@ -165,6 +174,7 @@ class handler(BaseHTTPRequestHandler):
      return self.send(200,{'items':self.operators(c,base)})
     if action=='contact_link':return self.contact_link(c,user,base,body)
     if action=='merge_companies':return self.merge_companies(c,user,base,query,body)
+    if action=='document_duplicates':return self.document_duplicates(c,user,base,query)
     if action=='groups':return self.groups(c,user,base,query,body)
     if action=='productivity':return self.productivity(c,user,base,query)
     if action=='pipeline':
@@ -419,6 +429,23 @@ class handler(BaseHTTPRequestHandler):
    c.execute('UPDATE crm_privacy SET status=%s WHERE base=%s AND id=%s',(status,source,ident));require(c.rowcount,404,'Pedido não localizado ou sem mudança.')
    event='privacy_'+status
   self.audit(c,user,event,ident);c.connection.commit();return self.send(200,{'id':ident})
+
+ def document_duplicates(self,c,user,base,query):
+  require(self.command=='GET',405,'Método inválido.');require(user['role']=='admin',403,'Acesso restrito ao master.')
+  source=AREA_SOURCE.get(base,base);limit=10
+  cond="base=%s AND CHAR_LENGTH(REGEXP_REPLACE(document,'[^0-9]',''))=14 AND NOT EXISTS (SELECT 1 FROM company_alias ca WHERE ca.base=companies.base AND ca.source_id=companies.id)"
+  c.execute("SELECT COUNT(*) total FROM (SELECT REGEXP_REPLACE(document,'[^0-9]','') doc FROM companies WHERE "+cond+" GROUP BY doc HAVING COUNT(*)>1) t",(source,));meta=page_window(query,c.fetchone()['total'],limit)
+  c.execute("SELECT REGEXP_REPLACE(document,'[^0-9]','') doc,COUNT(*) total FROM companies WHERE "+cond+" GROUP BY doc HAVING COUNT(*)>1 ORDER BY doc LIMIT %s OFFSET %s",(source,limit,meta['offset']));candidates=c.fetchall()
+  valid=[r['doc'] for r in candidates if valid_cnpj(r['doc'])]
+  groups={doc:[] for doc in valid}
+  if valid:
+   marks=','.join(['%s']*len(valid))
+   c.execute("SELECT id,name,legal_name,document,REGEXP_REPLACE(document,'[^0-9]','') doc FROM companies WHERE base=%s AND REGEXP_REPLACE(document,'[^0-9]','') IN ("+marks+") AND NOT EXISTS (SELECT 1 FROM company_alias ca WHERE ca.base=companies.base AND ca.source_id=companies.id) ORDER BY doc,name",[source]+valid);members=c.fetchall()
+   ids=[m['id'] for m in members]
+   c.execute('SELECT company_id,COUNT(DISTINCT contact_id) total FROM company_contacts WHERE base=%s AND company_id IN ('+','.join(['%s']*len(ids))+') GROUP BY company_id',[source]+ids);counts={r['company_id']:r['total'] for r in c.fetchall()}
+   for m in members:m['contact_count']=counts.get(m['id'],0);groups[m['doc']].append(m)
+  items=[{'document':doc,'companies':companies} for doc,companies in groups.items() if companies]
+  return self.send(200,{'items':items,'discarded':len(candidates)-len(valid),**meta})
 
  def operators(self,c,base):
   c.execute('SELECT id,name,role,bases FROM users WHERE active=TRUE ORDER BY name')
