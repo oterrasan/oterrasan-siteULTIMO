@@ -51,6 +51,15 @@ def iso_date(value):
  require(parsed.isoformat()==value,400,'Informe a data no formato ano-mês-dia.')
  return value
 
+def valid_cnpj(doc):
+ if not doc or len(doc)!=14 or not doc.isascii() or not doc.isdigit() or doc==doc[0]*14:return False
+ def digit(nums,weights):
+  r=sum(int(n)*w for n,w in zip(nums,weights))%11
+  return '0' if r<2 else str(11-r)
+ d1=digit(doc[:12],[5,4,3,2,9,8,7,6,5,4,3,2])
+ if d1!=doc[12]:return False
+ return digit(doc[:12]+d1,[6,5,4,3,2,9,8,7,6,5,4,3,2])==doc[13]
+
 def canonical_company(c,base,ident):
  if not ident:return ident
  c.execute('SELECT target_id FROM company_alias WHERE base=%s AND source_id=%s',(base,ident));alias=c.fetchone()
@@ -158,6 +167,16 @@ class handler(BaseHTTPRequestHandler):
      bucket=hashlib.sha256(('read:'+user['id']).encode()).hexdigest()
      c.execute('INSERT INTO login_attempts(bucket,attempts,window_start) VALUES(%s,1,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE attempts=IF(window_start<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 MINUTE),1,LEAST(attempts+1,121)),window_start=IF(window_start<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 MINUTE),UTC_TIMESTAMP(),window_start)',(bucket,))
      c.execute('SELECT attempts FROM login_attempts WHERE bucket=%s',(bucket,));require(c.fetchone()['attempts']<=120,429,'Muitas consultas. Aguarde um minuto.')
+    if action=='suggested_links':
+     require(self.command=='GET' and user['role']=='admin',403,'Apenas master.')
+     source=AREA_SOURCE.get(base,base)
+     c.execute('''SELECT s.contact_id, t.name contact_name, t.phone, t.email, s.evidence, co.id company_id, co.name company_name, co.phone company_phone, co.email company_email
+       FROM link_suggestions s JOIN contacts t ON t.base=s.base AND t.id=s.contact_id
+       LEFT JOIN company_alias a ON a.base=s.base AND a.source_id=s.company_id
+       JOIN companies co ON co.base=s.base AND co.id=COALESCE(a.target_id,s.company_id)
+       WHERE s.base=%s AND NOT EXISTS (SELECT 1 FROM company_contacts l WHERE l.base=s.base AND l.contact_id=s.contact_id)
+       ORDER BY s.evidence,s.contact_id''',(source,))
+     return self.send(200,{'items':c.fetchall()})
     if action=='documents':return self.documents(c,user,base,query,body)
     if action=='privacy':return self.privacy(c,user,base,query,body)
     if action=='operators':
@@ -165,6 +184,7 @@ class handler(BaseHTTPRequestHandler):
      return self.send(200,{'items':self.operators(c,base)})
     if action=='contact_link':return self.contact_link(c,user,base,body)
     if action=='merge_companies':return self.merge_companies(c,user,base,query,body)
+    if action=='document_duplicates':return self.document_duplicates(c,user,base,query)
     if action=='groups':return self.groups(c,user,base,query,body)
     if action=='productivity':return self.productivity(c,user,base,query)
     if action=='pipeline':
@@ -176,7 +196,13 @@ class handler(BaseHTTPRequestHandler):
      require(self.command=='GET',405,'Método inválido.')
      c.execute('SELECT source,rows_done,complete,updated_at FROM import_progress WHERE source LIKE %s',(AREA_SOURCE.get(base,base)+'/%',));imports=c.fetchall()
      c.execute('SELECT kind,status,COUNT(*) AS total FROM records WHERE base=%s GROUP BY kind,status',(base,));counts=c.fetchall()
-     return self.send(200,{'imports':imports,'records':counts,'other_access':'Empresas e contatos compartilham o cadastro da sua origem. Responsáveis, produtos e atendimentos são separados por área. A migração está em andamento; responsável não identificado indica vínculo ainda não conferido.'})
+     today=iso_date(query.get('today') or datetime.date.today().isoformat())
+     before=(datetime.date.fromisoformat(today)-datetime.timedelta(days=1)).isoformat() if today>'0001-01-01' else None
+     reminders={}
+     for label,dates in [('today',{'from':today,'to':today}),('late',{'to':before})]:
+      where,args=record_filter(base,{'assignee_id':user['id'],'date_field':'due_date','only_open':'1',**dates},'tasks')
+      c.execute('SELECT COUNT(*) n FROM records WHERE '+where,args);reminders[label]=c.fetchone()['n']
+     return self.send(200,{'reminders':reminders,'imports':imports,'records':counts,'other_access':'Empresas e contatos compartilham o cadastro da sua origem. Responsáveis, produtos e atendimentos são separados por área. A migração está em andamento; responsável não identificado indica vínculo ainda não conferido.'})
     if action in {'companies','contacts'}:return self.entities(c,user,base,action,query,body)
     if action=='records':return self.records(c,user,base,query,body)
     if action=='reports':
@@ -419,6 +445,25 @@ class handler(BaseHTTPRequestHandler):
    c.execute('UPDATE crm_privacy SET status=%s WHERE base=%s AND id=%s',(status,source,ident));require(c.rowcount,404,'Pedido não localizado ou sem mudança.')
    event='privacy_'+status
   self.audit(c,user,event,ident);c.connection.commit();return self.send(200,{'id':ident})
+
+ def document_duplicates(self,c,user,base,query):
+  require(self.command=='GET',405,'Método inválido.');require(user['role']=='admin',403,'Acesso restrito ao master.')
+  source=AREA_SOURCE.get(base,base);limit=10
+  cond="base=%s AND CHAR_LENGTH(REGEXP_REPLACE(document,'[^0-9]',''))=14 AND NOT EXISTS (SELECT 1 FROM company_alias ca WHERE ca.base=companies.base AND ca.source_id=companies.id)"
+  c.execute("SELECT REGEXP_REPLACE(document,'[^0-9]','') doc FROM companies WHERE "+cond+" GROUP BY doc HAVING COUNT(*)>1 ORDER BY doc",(source,))
+  docs=[r['doc'] for r in c.fetchall() if valid_cnpj(r['doc'])]
+  meta=page_window(query,len(docs),limit)
+  valid=docs[meta['offset']:meta['offset']+limit]
+  groups={doc:[] for doc in valid}
+  if valid:
+   marks=','.join(['%s']*len(valid))
+   c.execute("SELECT id,name,legal_name,document,REGEXP_REPLACE(document,'[^0-9]','') doc FROM companies WHERE base=%s AND REGEXP_REPLACE(document,'[^0-9]','') IN ("+marks+") AND NOT EXISTS (SELECT 1 FROM company_alias ca WHERE ca.base=companies.base AND ca.source_id=companies.id) ORDER BY doc,name",[source]+valid);members=c.fetchall()
+   ids=[m['id'] for m in members] or ['']
+   c.execute('SELECT source_id FROM company_alias WHERE base=%s AND target_id IN ('+','.join(['%s']*len(ids))+')',[source]+ids);ids.extend(r['source_id'] for r in c.fetchall())
+   c.execute('SELECT COALESCE(a.target_id,l.company_id) company_id,COUNT(DISTINCT l.contact_id) total FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id WHERE l.base=%s AND l.company_id IN ('+','.join(['%s']*len(ids))+' ) GROUP BY COALESCE(a.target_id,l.company_id)',[source]+ids);counts={r['company_id']:r['total'] for r in c.fetchall()}
+   for m in members:m['contact_count']=counts.get(m['id'],0);groups[m['doc']].append(m)
+  items=[{'document':doc,'companies':companies} for doc,companies in groups.items() if companies]
+  return self.send(200,{'items':items,**meta})
 
  def operators(self,c,base):
   c.execute('SELECT id,name,role,bases FROM users WHERE active=TRUE ORDER BY name')
