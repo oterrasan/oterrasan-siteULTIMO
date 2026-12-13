@@ -206,22 +206,24 @@ class handler(BaseHTTPRequestHandler):
     return self.send(200,row)
    offset=pagination(query);q=clean(query.get('q',''),100).strip();where='base=%s';args=[base]
    if q:
-    q='%'+q.replace('!','!!').replace('%','!%').replace('_','!_')+'%'
-    search_fields=['name','legal_name','document'] if iscompany else ['name','email']
-    where+=' AND ('+' OR '.join(f+" LIKE %s ESCAPE '!'" for f in search_fields)+')';args.extend([q]*len(search_fields))
+    search_fields=['name','legal_name','document','email','phone'] if iscompany else ['name','email','phone']
+    for token in q.split(None,7):
+     pattern='%'+token.replace('!','!!').replace('%','!%').replace('_','!_')+'%'
+     where+=' AND ('+' OR '.join(f+" LIKE %s ESCAPE '!'" for f in search_fields)+')';args.extend([pattern]*len(search_fields))
    if iscompany and query.get('state'):where+=' AND state=%s';args.append(clean(query['state'],32))
    if iscompany and query.get('owner'):
     owner=clean(query['owner'],255)
     if area in AREA_SOURCE:
      where+=' AND EXISTS (SELECT 1 FROM company_area ca WHERE ca.area=%s AND ca.source_base=companies.base AND ca.company_id=companies.id AND ca.owner_name=%s)';args.extend([area,owner])
     else:where+=' AND owner=%s';args.append(owner)
-   c.execute('SELECT id,'+','.join(fields)+' FROM '+table+' WHERE '+where+' ORDER BY name,id LIMIT 51 OFFSET %s',tuple(args+[offset]));rows=c.fetchall()
+   limit=8 if query.get('suggest')=='1' else 50
+   c.execute('SELECT id,'+','.join(fields)+' FROM '+table+' WHERE '+where+' ORDER BY name,id LIMIT %s OFFSET %s',tuple(args+[limit+1,offset]));rows=c.fetchall()
    if area in AREA_SOURCE and iscompany and rows:
     c.execute('SELECT company_id,owner_name,source_kind,snapshot_at FROM company_area WHERE area=%s AND source_base=%s AND company_id IN ('+','.join(['%s']*len(rows))+')',(area,base,*[r['id'] for r in rows]));owners={r['company_id']:r for r in c.fetchall()}
     for row in rows:
      assignment=owners.get(row['id'],{})
      row.update(owner=assignment.get('owner_name','Não identificado na extração'),owner_source=assignment.get('source_kind'),owner_snapshot_at=assignment.get('snapshot_at'))
-   return self.send(200,{'items':rows[:50],'has_more':len(rows)>50,'offset':offset,'limit':50})
+   return self.send(200,{'items':rows[:limit],'has_more':len(rows)>limit,'offset':offset,'limit':limit})
   require(self.command in {'POST','PATCH'},405,'Método inválido.');require(body.get('name'),400,'Informe o nome.')
   require(user['role']=='admin',403,'Somente o master pode alterar cadastros compartilhados. Atendimentos podem ser registrados na sua área.')
   values={f:clean(body.get(f,''),10000 if f=='legal_name' else (500 if f in {'name','email','role'} else (32 if f=='state' else 100 if f=='document' else 255))) for f in fields}
@@ -262,7 +264,8 @@ class handler(BaseHTTPRequestHandler):
     return self.send(200,row)
    where,args=record_filter(base,query,kind)
    page_offset=pagination(query)
-   c.execute('SELECT * FROM records WHERE '+where+' ORDER BY updated_at DESC,id DESC LIMIT 51 OFFSET %s',args+[page_offset]);rows=c.fetchall();items=rows[:50]
+   limit=8 if query.get('suggest')=='1' else 50
+   c.execute('SELECT * FROM records WHERE '+where+' ORDER BY updated_at DESC,id DESC LIMIT %s OFFSET %s',args+[limit+1,page_offset]);rows=c.fetchall();items=rows[:limit]
    company_ids=list({r['company_id'] for r in items if r['company_id']});companies={}
    if company_ids:
     c.execute('SELECT id,name FROM companies WHERE base=%s AND id IN ('+','.join(['%s']*len(company_ids))+')',[AREA_SOURCE.get(base,base)]+company_ids);companies={r['id']:r['name'] for r in c.fetchall()}
@@ -274,7 +277,7 @@ class handler(BaseHTTPRequestHandler):
      c.execute('SELECT id,name FROM users WHERE id IN ('+','.join(['%s']*len(ids))+')',ids);people={r['id']:r['name'] for r in c.fetchall()}
     for item in items:
      op=operations.get(item['id'],{});item.update(operation=op,assignee_name=people.get(op.get('assignee_id'),''))
-   return self.send(200,{'items':items,'has_more':len(rows)>50,'offset':page_offset})
+   return self.send(200,{'items':items,'has_more':len(rows)>limit,'offset':page_offset})
   require(self.command in {'POST','PATCH'},405,'Método inválido.')
   title=clean(body.get('title',''));require(title,400,'Informe o título.');status=clean(body.get('status','Aberto'),40);content=clean(body.get('body',''),20000);due=clean(body.get('due_date',''),32)
   if due:due=iso_date(due)
