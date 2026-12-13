@@ -175,8 +175,10 @@ class handler(BaseHTTPRequestHandler):
     else:
      c.execute('SELECT p.id,p.name,p.city,p.state FROM company_contacts l JOIN companies p ON p.base=l.base AND p.id=l.company_id WHERE l.base=%s AND l.contact_id=%s LIMIT 1000',(base,ident));row['companies']=c.fetchall()
     if area in AREA_SOURCE and iscompany:
-     c.execute('SELECT owner_name FROM company_area WHERE area=%s AND source_base=%s AND company_id=%s',(area,base,ident));assignment=c.fetchone()
+     c.execute('SELECT owner_name,source_kind,snapshot_at FROM company_area WHERE area=%s AND source_base=%s AND company_id=%s',(area,base,ident));assignment=c.fetchone()
      row['owner']=assignment['owner_name'] if assignment else 'Não identificado na extração'
+     row['owner_source']=assignment['source_kind'] if assignment else None
+     row['owner_snapshot_at']=assignment['snapshot_at'] if assignment else None
      row['details']['responsavel']=row['owner']
     if user['role']!='admin':
      row['details'].pop('raw',None)
@@ -194,8 +196,10 @@ class handler(BaseHTTPRequestHandler):
     else:where+=' AND owner=%s';args.append(owner)
    c.execute('SELECT id,'+','.join(fields)+' FROM '+table+' WHERE '+where+' ORDER BY name,id LIMIT 51 OFFSET %s',tuple(args+[offset]));rows=c.fetchall()
    if area in AREA_SOURCE and iscompany and rows:
-    c.execute('SELECT company_id,owner_name FROM company_area WHERE area=%s AND source_base=%s AND company_id IN ('+','.join(['%s']*len(rows))+')',(area,base,*[r['id'] for r in rows]));owners={r['company_id']:r['owner_name'] for r in c.fetchall()}
-    for row in rows:row['owner']=owners.get(row['id'],'Não identificado na extração')
+    c.execute('SELECT company_id,owner_name,source_kind,snapshot_at FROM company_area WHERE area=%s AND source_base=%s AND company_id IN ('+','.join(['%s']*len(rows))+')',(area,base,*[r['id'] for r in rows]));owners={r['company_id']:r for r in c.fetchall()}
+    for row in rows:
+     assignment=owners.get(row['id'],{})
+     row.update(owner=assignment.get('owner_name','Não identificado na extração'),owner_source=assignment.get('source_kind'),owner_snapshot_at=assignment.get('snapshot_at'))
    return self.send(200,{'items':rows[:50],'has_more':len(rows)>50,'offset':offset,'limit':50})
   require(self.command in {'POST','PATCH'},405,'Método inválido.');require(body.get('name'),400,'Informe o nome.')
   require(user['role']=='admin',403,'Somente o master pode alterar cadastros compartilhados. Atendimentos podem ser registrados na sua área.')
@@ -213,7 +217,7 @@ class handler(BaseHTTPRequestHandler):
    if company_id:
     c.execute('INSERT INTO company_contacts(base,company_id,contact_id) VALUES(%s,%s,%s)',(base,company_id,ident))
   if area in AREA_SOURCE and iscompany:
-   c.execute('INSERT INTO company_area(area,source_base,company_id,owner_name) VALUES(%s,%s,%s,%s) ON DUPLICATE KEY UPDATE owner_name=VALUES(owner_name)',(area,base,ident,area_owner))
+   c.execute("INSERT INTO company_area(area,source_base,company_id,owner_name,source_kind,snapshot_at) VALUES(%s,%s,%s,%s,'manual',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE owner_name=VALUES(owner_name),source_kind='manual',snapshot_at=UTC_TIMESTAMP()",(area,base,ident,area_owner))
   self.audit(c,user,'save_'+table,area+':'+ident);return self.send(200,{'ok':True,'id':ident})
  def records(self,c,user,base,query,body):
   kind=query.get('kind','');require(kind in KINDS,400,'Área inválida.')
