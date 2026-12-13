@@ -204,10 +204,11 @@ class handler(BaseHTTPRequestHandler):
      row['details'].pop('raw',None)
     row['area']=area
     return self.send(200,row)
-   offset=pagination(query);q=clean(query.get('q',''),100);where='base=%s';args=[base]
+   offset=pagination(query);q=clean(query.get('q',''),100).strip();where='base=%s';args=[base]
    if q:
-    q=q.replace('!','!!').replace('%','!%').replace('_','!_')+'%'
-    where+=" AND (name LIKE %s ESCAPE '!' OR "+('document' if iscompany else 'email')+" LIKE %s ESCAPE '!')";args.extend([q,q])
+    q='%'+q.replace('!','!!').replace('%','!%').replace('_','!_')+'%'
+    search_fields=['name','legal_name','document'] if iscompany else ['name','email']
+    where+=' AND ('+' OR '.join(f+" LIKE %s ESCAPE '!'" for f in search_fields)+')';args.extend([q]*len(search_fields))
    if iscompany and query.get('state'):where+=' AND state=%s';args.append(clean(query['state'],32))
    if iscompany and query.get('owner'):
     owner=clean(query['owner'],255)
