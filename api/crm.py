@@ -68,6 +68,7 @@ def page_window(query,total,limit):
  offset=min(offset,(pages-1)*limit)
  return {'total':total,'total_pages':pages,'page':offset//limit+1,'offset':offset,'limit':limit}
 
+RECORD_STATUSES={'Aberto','Em andamento','Pendente','Agendado','Concluído','Cancelado','Arquivado','Contratado','Perdido','Descartado'}
 def record_filter(base,query,kind=None):
  where=['base=%s'];args=[base]
  if kind:where.append('kind=%s');args.append(kind)
@@ -152,6 +153,10 @@ class handler(BaseHTTPRequestHandler):
     base=query.get('base','');require(base in BASES and base in user['bases'],403,'Sem acesso a esta base.')
     if query.get('company_id'):query['company_id']=canonical_company(c,AREA_SOURCE.get(base,base),clean(query['company_id'],64))
     if self.command!='GET':require(user['role'] in {'admin','editor'},403,'Seu acesso permite apenas consulta.')
+    if self.command=='GET' and action in {'contacts','companies','records'}:
+     bucket=hashlib.sha256(('read:'+user['id']).encode()).hexdigest()
+     c.execute('INSERT INTO login_attempts(bucket,attempts,window_start) VALUES(%s,1,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE attempts=IF(window_start<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 MINUTE),1,LEAST(attempts+1,121)),window_start=IF(window_start<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 MINUTE),UTC_TIMESTAMP(),window_start)',(bucket,))
+     c.execute('SELECT attempts FROM login_attempts WHERE bucket=%s',(bucket,));require(c.fetchone()['attempts']<=120,429,'Muitas consultas. Aguarde um minuto.')
     if action=='operators':
      require(self.command=='GET',405,'Método inválido.')
      return self.send(200,{'items':self.operators(c,base)})
@@ -346,9 +351,11 @@ class handler(BaseHTTPRequestHandler):
   if operation is not None:operation=self.validate_operation(c,base,company_id,operation)
   c.connection.begin()
   if self.command=='PATCH':
-   c.execute('SELECT id FROM records WHERE id=%s AND base=%s AND kind=%s',(ident,base,kind));require(c.fetchone(),404,'Registro não encontrado.')
+   c.execute('SELECT status FROM records WHERE id=%s AND base=%s AND kind=%s FOR UPDATE',(ident,base,kind));existing=c.fetchone();require(existing,404,'Registro não encontrado.')
+   require(status==existing['status'] or status in RECORD_STATUSES,400,'Selecione uma situação válida.')
    c.execute('UPDATE records SET title=%s,status=%s,body=%s,due_date=%s,amount=%s,company_id=%s WHERE id=%s AND base=%s AND kind=%s',(title,status,content,due,amount,company_id,ident,base,kind))
   else:
+   require(status in RECORD_STATUSES,400,'Selecione uma situação válida.')
    ident=str(uuid.uuid4());c.execute('INSERT INTO records(id,base,kind,company_id,title,status,body,due_date,amount,created_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)',(ident,base,kind,company_id,title,status,content,due,amount,user['id']))
   if operation is not None:
    c.execute('INSERT INTO record_operations(record_id,base,payload,assignee_id,contact_method,activity_date,stage,temperature,decision_date) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE payload=VALUES(payload),assignee_id=VALUES(assignee_id),contact_method=VALUES(contact_method),activity_date=VALUES(activity_date),stage=VALUES(stage),temperature=VALUES(temperature),decision_date=VALUES(decision_date)',(ident,base,pack(operation),operation.get('assignee_id',''),operation.get('contact_method',''),operation.get('activity_date') or None,operation.get('stage',''),operation.get('temperature',''),operation.get('decision_date') or None))
@@ -427,11 +434,24 @@ class handler(BaseHTTPRequestHandler):
   start=iso_date(query.get('from') or datetime.date.today().replace(day=1).isoformat());end=iso_date(query.get('to') or datetime.date.today().isoformat());require(start<=end and end<'9999-12-31',400,'Período inválido.')
   until=(datetime.date.fromisoformat(end)+datetime.timedelta(days=1)).isoformat()
   selected=clean(query.get('assignee_id',''),36)
-  c.execute("SELECT u.name,r.kind,COUNT(*) total FROM audit_log a JOIN records r ON r.id=a.entity JOIN users u ON u.id=a.user_id WHERE r.base=%s AND a.action=CONCAT('save_',r.kind) AND a.created_at>=%s AND a.created_at<%s"+(' AND u.id=%s' if selected else '')+" GROUP BY u.name,r.kind ORDER BY u.name,r.kind",[base,start,until]+([selected] if selected else []));actions=c.fetchall()
+  group_id=clean(query.get('group_id',''),36)
+  members=None
+  if group_id and not selected:
+   c.execute('SELECT members FROM workgroups WHERE id=%s AND base=%s',(group_id,base));group=c.fetchone();require(group,404,'Grupo não encontrado.')
+   members=parse_bases(group['members']);require(isinstance(members,list),400,'Grupo inválido.')
+  def team_clause(column):
+   if selected:return ' AND '+column+'=%s',[selected]
+   if members is not None:
+    if not members:return ' AND 1=0',[]
+    return ' AND '+column+' IN ('+','.join(['%s']*len(members))+')',list(members)
+   return '',[]
+  actions_clause,actions_args=team_clause('u.id')
+  c.execute("SELECT u.name,r.kind,COUNT(*) total FROM audit_log a JOIN records r ON r.id=a.entity JOIN users u ON u.id=a.user_id WHERE r.base=%s AND a.action=CONCAT('save_',r.kind) AND a.created_at>=%s AND a.created_at<%s"+actions_clause+" GROUP BY u.name,r.kind ORDER BY u.name,r.kind",[base,start,until]+actions_args);actions=c.fetchall()
   owner="COALESCE(NULLIF(o.assignee_id,''),r.created_by)"
-  c.execute("SELECT u.name,r.status,COUNT(*) total,SUM(r.amount) amount FROM records r JOIN record_operations o ON o.record_id=r.id AND o.base=r.base LEFT JOIN users u ON u.id="+owner+" WHERE r.base=%s AND r.kind='proposals' AND r.updated_at>=%s AND r.updated_at<%s"+(' AND '+owner+'=%s' if selected else '')+" GROUP BY u.name,r.status ORDER BY u.name,r.status",[base,start,until]+([selected] if selected else []));proposals=c.fetchall()
-  c.execute("SELECT COALESCE(o.activity_date,DATE(r.updated_at)) day,u.name,o.contact_method,COUNT(*) total,COUNT(DISTINCT r.company_id) companies FROM records r JOIN record_operations o ON o.record_id=r.id AND o.base=r.base LEFT JOIN users u ON u.id="+owner+" WHERE r.base=%s AND r.kind='notes' AND COALESCE(o.activity_date,DATE(r.updated_at))>=%s AND COALESCE(o.activity_date,DATE(r.updated_at))<=%s"+(' AND '+owner+'=%s' if selected else '')+" GROUP BY day,u.name,o.contact_method ORDER BY day,u.name,o.contact_method",[base,start,end]+([selected] if selected else []));contacts=c.fetchall()
-  return self.send(200,{'items':actions,'proposals':proposals,'contacts':contacts,'from':start,'to':end})
+  owner_clause,owner_args=team_clause(owner)
+  c.execute("SELECT u.name,r.status,COUNT(*) total,SUM(r.amount) amount FROM records r JOIN record_operations o ON o.record_id=r.id AND o.base=r.base LEFT JOIN users u ON u.id="+owner+" WHERE r.base=%s AND r.kind='proposals' AND r.updated_at>=%s AND r.updated_at<%s"+owner_clause+" GROUP BY u.name,r.status ORDER BY u.name,r.status",[base,start,until]+owner_args);proposals=c.fetchall()
+  c.execute("SELECT COALESCE(o.activity_date,DATE(r.updated_at)) day,u.name,o.contact_method,COUNT(*) total,COUNT(DISTINCT r.company_id) companies FROM records r JOIN record_operations o ON o.record_id=r.id AND o.base=r.base LEFT JOIN users u ON u.id="+owner+" WHERE r.base=%s AND r.kind='notes' AND COALESCE(o.activity_date,DATE(r.updated_at))>=%s AND COALESCE(o.activity_date,DATE(r.updated_at))<=%s"+owner_clause+" GROUP BY day,u.name,o.contact_method ORDER BY day,u.name,o.contact_method",[base,start,end]+owner_args);contacts=c.fetchall()
+  return self.send(200,{'items':actions,'proposals':proposals,'contacts':contacts,'from':start,'to':end,'group_id':group_id if members is not None else ''})
 
  def merge_companies(self,c,user,area,query,body):
   require(user['role']=='admin',403,'Somente o master pode mesclar empresas.')
