@@ -42,6 +42,34 @@ def pagination(query):
  except ValueError:raise APIError(400,'Página inválida.')
  require(0<=offset<=1000000,400,'Página inválida.')
  return offset
+
+def iso_date(value):
+ value=clean(value,10)
+ try:parsed=datetime.date.fromisoformat(value)
+ except ValueError:raise APIError(400,'Informe uma data válida.')
+ require(parsed.isoformat()==value,400,'Informe a data no formato ano-mês-dia.')
+ return value
+
+def record_filter(base,query,kind=None):
+ where=['base=%s'];args=[base]
+ if kind:where.append('kind=%s');args.append(kind)
+ if query.get('company_id'):where.append('company_id=%s');args.append(clean(query['company_id'],64))
+ if query.get('status'):where.append('status=%s');args.append(clean(query['status'],40))
+ if query.get('q'):
+  where.append("title LIKE %s ESCAPE '!'");args.append('%'+clean(query['q'],100).replace('!','!!').replace('%','!%').replace('_','!_')+'%')
+ date_field=query.get('date_field','updated_at')
+ require(date_field in {'updated_at','due_date'},400,'Campo de data inválido.')
+ column='updated_at' if date_field=='updated_at' else "(CASE WHEN due_date REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN due_date WHEN due_date REGEXP '^[0-9]{2}/[0-9]{2}/[0-9]{4}$' THEN CONCAT(SUBSTRING(due_date,7,4),'-',SUBSTRING(due_date,4,2),'-',SUBSTRING(due_date,1,2)) ELSE NULL END)"
+ start=iso_date(query['from']) if query.get('from') else None
+ end=iso_date(query['to']) if query.get('to') else None
+ require(not(start and end) or start<=end,400,'A data inicial deve ser anterior à final.')
+ if start:where.append(column+'>=%s');args.append(start)
+ if end:
+  if date_field=='updated_at':
+   require(end<'9999-12-31',400,'Data final fora do intervalo permitido.')
+   where.append(column+'<%s');args.append((datetime.date.fromisoformat(end)+datetime.timedelta(days=1)).isoformat())
+  else:where.append(column+'<=%s');args.append(end)
+ return ' AND '.join(where),args
 class handler(BaseHTTPRequestHandler):
  def log_message(self,*args):pass
  def send(self,status,data,cookie=None):
@@ -100,6 +128,12 @@ class handler(BaseHTTPRequestHandler):
      return self.send(200,{'imports':imports,'records':counts,'other_access':'Empresas e contatos compartilham o cadastro da sua origem. Responsáveis, produtos e atendimentos são separados por área. A migração está em andamento; responsável não identificado indica vínculo ainda não conferido.'})
     if action in {'companies','contacts'}:return self.entities(c,user,base,action,query,body)
     if action=='records':return self.records(c,user,base,query,body)
+    if action=='reports':
+     require(self.command=='GET',405,'Método inválido.')
+     kind=query.get('kind');require(not kind or kind in KINDS,400,'Tipo de registro inválido.')
+     where,args=record_filter(base,query,kind)
+     c.execute('SELECT kind,status,COUNT(*) AS total,SUM(CASE WHEN kind=\'proposals\' THEN amount ELSE 0 END) AS proposal_amount FROM records WHERE '+where+' GROUP BY kind,status ORDER BY kind,status',args)
+     return self.send(200,{'items':c.fetchall(),'base':base,'date_field':query.get('date_field','updated_at'),'from':query.get('from',''),'to':query.get('to','')})
     raise APIError(404,'Recurso não encontrado.')
   except APIError as e:self.send(e.status,{'error':e.message})
   except (ValueError,KeyError,TypeError,json.JSONDecodeError,decimal.InvalidOperation):self.send(400,{'error':'Dados inválidos. Confira os campos.'})
@@ -153,6 +187,11 @@ class handler(BaseHTTPRequestHandler):
     q=q.replace('!','!!').replace('%','!%').replace('_','!_')+'%'
     where+=" AND (name LIKE %s ESCAPE '!' OR "+('document' if iscompany else 'email')+" LIKE %s ESCAPE '!')";args.extend([q,q])
    if iscompany and query.get('state'):where+=' AND state=%s';args.append(clean(query['state'],32))
+   if iscompany and query.get('owner'):
+    owner=clean(query['owner'],255)
+    if area in AREA_SOURCE:
+     where+=' AND EXISTS (SELECT 1 FROM company_area ca WHERE ca.area=%s AND ca.source_base=companies.base AND ca.company_id=companies.id AND ca.owner_name=%s)';args.extend([area,owner])
+    else:where+=' AND owner=%s';args.append(owner)
    c.execute('SELECT id,'+','.join(fields)+' FROM '+table+' WHERE '+where+' ORDER BY name,id LIMIT 51 OFFSET %s',tuple(args+[offset]));rows=c.fetchall()
    if area in AREA_SOURCE and iscompany and rows:
     c.execute('SELECT company_id,owner_name FROM company_area WHERE area=%s AND source_base=%s AND company_id IN ('+','.join(['%s']*len(rows))+')',(area,base,*[r['id'] for r in rows]));owners={r['company_id']:r['owner_name'] for r in c.fetchall()}
@@ -190,10 +229,7 @@ class handler(BaseHTTPRequestHandler):
      if ids:
       c.execute('SELECT id,name,role FROM contacts WHERE base=%s AND id IN ('+','.join(['%s']*len(ids))+')',[AREA_SOURCE.get(base,base)]+ids);row['source_details']['contacts']=c.fetchall()
     return self.send(200,row)
-   args=[base,kind];where='base=%s AND kind=%s'
-   if query.get('company_id'):where+=' AND company_id=%s';args.append(query['company_id'])
-   if query.get('q'):
-    where+=" AND title LIKE %s ESCAPE '!'";args.append('%'+clean(query['q'],100).replace('!','!!').replace('%','!%').replace('_','!_')+'%')
+   where,args=record_filter(base,query,kind)
    page_offset=pagination(query)
    c.execute('SELECT * FROM records WHERE '+where+' ORDER BY updated_at DESC,id DESC LIMIT 51 OFFSET %s',args+[page_offset]);rows=c.fetchall();items=rows[:50]
    company_ids=list({r['company_id'] for r in items if r['company_id']});companies={}
@@ -203,6 +239,7 @@ class handler(BaseHTTPRequestHandler):
    return self.send(200,{'items':items,'has_more':len(rows)>50,'offset':page_offset})
   require(self.command in {'POST','PATCH'},405,'Método inválido.')
   title=clean(body.get('title',''));require(title,400,'Informe o título.');status=clean(body.get('status','Aberto'),40);content=clean(body.get('body',''),20000);due=clean(body.get('due_date',''),32)
+  if due:due=iso_date(due)
   amount=decimal.Decimal(str(body.get('amount') or '0'));require(amount.is_finite() and 0<=amount<10**15,400,'Valor inválido.')
   company_id=clean(body.get('company_id',''),64) or None
   if company_id:
@@ -214,3 +251,4 @@ class handler(BaseHTTPRequestHandler):
   else:
    ident=str(uuid.uuid4());c.execute('INSERT INTO records(id,base,kind,company_id,title,status,body,due_date,amount,created_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)',(ident,base,kind,company_id,title,status,content,due,amount,user['id']))
   self.audit(c,user,'save_'+kind,ident);return self.send(200,{'ok':True,'id':ident})
+
