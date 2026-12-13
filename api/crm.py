@@ -1,3 +1,4 @@
+import base64
 import os,json,ssl,gzip,hashlib,hmac,secrets,uuid,datetime,decimal
 from http.server import BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
@@ -121,7 +122,7 @@ class handler(BaseHTTPRequestHandler):
     origins=set(os.environ.get('CRM_ALLOWED_ORIGINS','https://www.grupoterrasan.com.br,https://grupoterrasan.com.br').split(','))
     require(self.headers.get('Origin') in origins,403,'Origem não autorizada.')
     require(self.headers.get('Content-Type','').split(';')[0]=='application/json',415,'Envie JSON.')
-    length=int(self.headers.get('Content-Length','0'));require(0<length<=65536,413,'Requisição muito grande.')
+    length=int(self.headers.get('Content-Length','0'));require(0<length<=(1400000 if action=='documents' else 65536),413,'Requisição muito grande.')
     body=json.loads(self.rfile.read(length));require(isinstance(body,dict),400,'Requisição inválida.')
    db=connect()
    with db.cursor() as c:
@@ -157,6 +158,8 @@ class handler(BaseHTTPRequestHandler):
      bucket=hashlib.sha256(('read:'+user['id']).encode()).hexdigest()
      c.execute('INSERT INTO login_attempts(bucket,attempts,window_start) VALUES(%s,1,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE attempts=IF(window_start<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 MINUTE),1,LEAST(attempts+1,121)),window_start=IF(window_start<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 MINUTE),UTC_TIMESTAMP(),window_start)',(bucket,))
      c.execute('SELECT attempts FROM login_attempts WHERE bucket=%s',(bucket,));require(c.fetchone()['attempts']<=120,429,'Muitas consultas. Aguarde um minuto.')
+    if action=='documents':return self.documents(c,user,base,query,body)
+    if action=='privacy':return self.privacy(c,user,base,query,body)
     if action=='operators':
      require(self.command=='GET',405,'Método inválido.')
      return self.send(200,{'items':self.operators(c,base)})
@@ -360,6 +363,62 @@ class handler(BaseHTTPRequestHandler):
   if operation is not None:
    c.execute('INSERT INTO record_operations(record_id,base,payload,assignee_id,contact_method,activity_date,stage,temperature,decision_date) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE payload=VALUES(payload),assignee_id=VALUES(assignee_id),contact_method=VALUES(contact_method),activity_date=VALUES(activity_date),stage=VALUES(stage),temperature=VALUES(temperature),decision_date=VALUES(decision_date)',(ident,base,pack(operation),operation.get('assignee_id',''),operation.get('contact_method',''),operation.get('activity_date') or None,operation.get('stage',''),operation.get('temperature',''),operation.get('decision_date') or None))
   self.audit(c,user,'save_'+kind,ident);c.connection.commit();return self.send(200,{'ok':True,'id':ident})
+
+ def documents(self,c,user,base,q,body):
+  kind=q.get('kind');parent=clean(q.get('parent',''),64)
+  require(kind in ('companies','proposals') and parent,400,'Informe a ficha.')
+  require(self.command in ('GET','POST'),405,'Método inválido.')
+  if kind=='companies':
+   source=AREA_SOURCE.get(base,base);ids=company_members(c,source,parent);parent=ids[0]
+   c.execute('SELECT id FROM companies WHERE base=%s AND id=%s',(source,parent))
+  else:
+   ids=[parent];c.execute("SELECT id FROM records WHERE base=%s AND kind='proposals' AND id=%s",(base,parent))
+  require(c.fetchone(),404,'Ficha não encontrada.')
+  scope='base=%s AND kind=%s AND parent_id IN ('+','.join(['%s']*len(ids))+')'
+  args=[base,kind,*ids]
+  if self.command=='GET':
+   if q.get('id'):
+    c.execute('SELECT filename,content FROM crm_files WHERE '+scope+' AND id=%s',args+[q['id']]);r=c.fetchone();require(r,404,'Anexo não encontrado.')
+    self.audit(c,user,'download_file',q['id'])
+    return self.send(200,{'filename':r['filename'],'content':base64.b64encode(r['content']).decode()})
+   c.execute('SELECT id,filename,bytes_n,created_at FROM crm_files WHERE '+scope+' ORDER BY created_at DESC',args)
+   rows=c.fetchall();available=None
+   if user['role']=='admin':
+    c.execute('SELECT used_bytes FROM crm_storage WHERE id=1');available=52428800-c.fetchone()['used_bytes']
+   return self.send(200,{'items':rows,'available':available})
+  require(user['role'] in ('editor','admin'),403,'Apenas consulta.')
+  name=clean(body.get('filename',''),180)
+  require(name and not any(x in name for x in ('/','\\','\r','\n',':')),400,'Nome de arquivo inválido.')
+  data=base64.b64decode(body.get('content',''),validate=True)
+  require(0<len(data)<=1048576,413,'Limite de 1 MB por arquivo.')
+  signatures={'pdf':b'%PDF-','jpg':b'\xff\xd8\xff','jpeg':b'\xff\xd8\xff','png':b'\x89PNG\r\n\x1a\n'}
+  ext=name.rsplit('.',1)[-1].lower()
+  require('.' in name and ext in signatures and data.startswith(signatures[ext]),400,'Escolha um PDF, JPG ou PNG válido.')
+  ident=str(uuid.uuid4());c.connection.begin()
+  c.execute('UPDATE crm_storage SET used_bytes=used_bytes+%s WHERE id=1 AND used_bytes+%s<=52428800',(len(data),len(data)))
+  require(c.rowcount==1,409,'Limite interno de 50 MB atingido.')
+  c.execute('INSERT INTO crm_files(id,base,kind,parent_id,filename,bytes_n,content,created_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s)',(ident,base,kind,parent,name,len(data),data,user['id']))
+  self.audit(c,user,'upload_file',ident);c.connection.commit();return self.send(200,{'id':ident})
+ def privacy(self,c,user,base,q,body):
+  require(user['role']=='admin',403,'Acesso restrito ao master.')
+  source=AREA_SOURCE.get(base,base)
+  if self.command=='GET':
+   c.execute("SELECT p.id,p.contact_id,p.request_type,p.status,p.created_at,t.name FROM crm_privacy p LEFT JOIN contacts t ON t.base=p.base AND t.id=p.contact_id WHERE p.base=%s ORDER BY (p.status='Concluído'),p.created_at DESC",(source,))
+   return self.send(200,{'items':c.fetchall()})
+  require(self.command in ('POST','PATCH'),405,'Método inválido.')
+  c.connection.begin()
+  if self.command=='POST':
+   ident=str(uuid.uuid4());contact=clean(body.get('contact_id',''),64);category=body.get('request_type')
+   require(category in ('Acesso','Correção','Exclusão','Interromper contato'),400,'Escolha o pedido.')
+   c.execute('SELECT id FROM contacts WHERE base=%s AND id=%s FOR UPDATE',(source,contact));require(c.fetchone(),404,'Contato não encontrado.')
+   c.execute("SELECT id FROM crm_privacy WHERE base=%s AND contact_id=%s AND request_type=%s AND status<>'Concluído'",(source,contact,category));require(not c.fetchone(),409,'Pedido já aberto.')
+   c.execute("INSERT INTO crm_privacy(id,base,contact_id,request_type,status) VALUES(%s,%s,%s,%s,'Recebido')",(ident,source,contact,category))
+   event='privacy_request'
+  else:
+   ident=q.get('id');status=body.get('status');require(status in ('Em análise','Concluído','Recebido'),400,'Situação inválida.')
+   c.execute('UPDATE crm_privacy SET status=%s WHERE base=%s AND id=%s',(status,source,ident));require(c.rowcount,404,'Pedido não localizado ou sem mudança.')
+   event='privacy_'+status
+  self.audit(c,user,event,ident);c.connection.commit();return self.send(200,{'id':ident})
 
  def operators(self,c,base):
   c.execute('SELECT id,name,role,bases FROM users WHERE active=TRUE ORDER BY name')
