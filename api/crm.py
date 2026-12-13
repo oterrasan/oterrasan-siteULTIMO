@@ -56,13 +56,18 @@ def record_filter(base,query,kind=None):
  if query.get('company_id'):where.append('company_id=%s');args.append(clean(query['company_id'],64))
  if query.get('status'):where.append('status=%s');args.append(clean(query['status'],40))
  if query.get('only_open')=='1':where.append("status NOT IN ('Concluído','Concluída','Arquivado','Cancelado','Contratado','Perdido','Descartado')")
+ if query.get('native_only')=='1':where.append('EXISTS (SELECT 1 FROM record_operations ro WHERE ro.record_id=records.id AND ro.base=records.base)')
  if query.get('assignee_id'):
   where.append('EXISTS (SELECT 1 FROM record_operations ro WHERE ro.record_id=records.id AND ro.base=records.base AND ro.assignee_id=%s)');args.append(clean(query['assignee_id'],36))
+ for field in ['stage','temperature']:
+  if query.get(field):
+   where.append('EXISTS (SELECT 1 FROM record_operations ro WHERE ro.record_id=records.id AND ro.base=records.base AND ro.'+field+'=%s)');args.append('' if query[field]=='__empty__' else clean(query[field],64))
  if query.get('q'):
   where.append("title LIKE %s ESCAPE '!'");args.append('%'+clean(query['q'],100).replace('!','!!').replace('%','!%').replace('_','!_')+'%')
  date_field=query.get('date_field','updated_at')
- require(date_field in {'updated_at','due_date'},400,'Campo de data inválido.')
+ require(date_field in {'updated_at','due_date','decision_date'},400,'Campo de data inválido.')
  column='updated_at' if date_field=='updated_at' else "(CASE WHEN due_date REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN due_date WHEN due_date REGEXP '^[0-9]{2}/[0-9]{2}/[0-9]{4}$' THEN CONCAT(SUBSTRING(due_date,7,4),'-',SUBSTRING(due_date,4,2),'-',SUBSTRING(due_date,1,2)) ELSE NULL END)"
+ if date_field=='decision_date':column='(SELECT ro.decision_date FROM record_operations ro WHERE ro.record_id=records.id AND ro.base=records.base)'
  start=iso_date(query['from']) if query.get('from') else None
  end=iso_date(query['to']) if query.get('to') else None
  require(not(start and end) or start<=end,400,'A data inicial deve ser anterior à final.')
@@ -131,6 +136,11 @@ class handler(BaseHTTPRequestHandler):
     if action=='contact_link':return self.contact_link(c,user,base,body)
     if action=='groups':return self.groups(c,user,base,query,body)
     if action=='productivity':return self.productivity(c,user,base,query)
+    if action=='pipeline':
+     require(self.command=='GET',405,'Método inválido.')
+     where,args=record_filter(base,query,'proposals')
+     c.execute("SELECT COALESCE(NULLIF(o.stage,''),'Não classificada') stage,COALESCE(NULLIF(o.temperature,''),'Não definida') temperature,r.status,COUNT(*) total,SUM(r.amount) amount FROM (SELECT * FROM records WHERE "+where+") r JOIN record_operations o ON o.record_id=r.id AND o.base=r.base GROUP BY o.stage,o.temperature,r.status ORDER BY o.stage,o.temperature,r.status",args)
+     return self.send(200,{'items':c.fetchall()})
     if action=='dashboard':
      require(self.command=='GET',405,'Método inválido.')
      c.execute('SELECT source,rows_done,complete,updated_at FROM import_progress WHERE source LIKE %s',(AREA_SOURCE.get(base,base)+'/%',));imports=c.fetchall()
@@ -283,7 +293,7 @@ class handler(BaseHTTPRequestHandler):
   else:
    ident=str(uuid.uuid4());c.execute('INSERT INTO records(id,base,kind,company_id,title,status,body,due_date,amount,created_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)',(ident,base,kind,company_id,title,status,content,due,amount,user['id']))
   if operation is not None:
-   c.execute('INSERT INTO record_operations(record_id,base,payload,assignee_id,contact_method,activity_date) VALUES(%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE payload=VALUES(payload),assignee_id=VALUES(assignee_id),contact_method=VALUES(contact_method),activity_date=VALUES(activity_date)',(ident,base,pack(operation),operation.get('assignee_id',''),operation.get('contact_method',''),operation.get('activity_date') or None))
+   c.execute('INSERT INTO record_operations(record_id,base,payload,assignee_id,contact_method,activity_date,stage,temperature,decision_date) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE payload=VALUES(payload),assignee_id=VALUES(assignee_id),contact_method=VALUES(contact_method),activity_date=VALUES(activity_date),stage=VALUES(stage),temperature=VALUES(temperature),decision_date=VALUES(decision_date)',(ident,base,pack(operation),operation.get('assignee_id',''),operation.get('contact_method',''),operation.get('activity_date') or None,operation.get('stage',''),operation.get('temperature',''),operation.get('decision_date') or None))
   self.audit(c,user,'save_'+kind,ident);c.connection.commit();return self.send(200,{'ok':True,'id':ident})
 
  def operators(self,c,base):
@@ -292,7 +302,9 @@ class handler(BaseHTTPRequestHandler):
 
  def validate_operation(self,c,base,company_id,value):
   require(isinstance(value,dict),400,'Detalhes inválidos.')
-  result={k:clean(value.get(k,''),500 if k=='competitor' else 64) for k in ['assignee_id','contact_id','product_id','priority','stage','probability','quantity','unit_price','start_time','competitor','contact_method','activity_date']}
+  result={k:clean(value.get(k,''),500 if k=='competitor' else 64) for k in ['assignee_id','contact_id','product_id','priority','stage','probability','quantity','unit_price','start_time','competitor','contact_method','activity_date','temperature','decision_date']}
+  require(not result['temperature'] or result['temperature'] in ['Fria','Ignorada','Morna','Quente'],400,'Temperatura inválida.')
+  if result['decision_date']:result['decision_date']=iso_date(result['decision_date'])
   require(not result['contact_method'] or result['contact_method'] in ['WhatsApp','E-mail','Reunião online','Nenhum','Tel + E-mail','Telefonema','Visita'],400,'Tipo de contato inválido.')
   if result['activity_date']:result['activity_date']=iso_date(result['activity_date'])
   if result['assignee_id']:require(result['assignee_id'] in {r['id'] for r in self.operators(c,base)},400,'Responsável sem acesso à área.')
