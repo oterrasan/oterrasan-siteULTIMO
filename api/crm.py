@@ -50,10 +50,21 @@ def iso_date(value):
  require(parsed.isoformat()==value,400,'Informe a data no formato ano-mês-dia.')
  return value
 
+def canonical_company(c,base,ident):
+ if not ident:return ident
+ c.execute('SELECT target_id FROM company_alias WHERE base=%s AND source_id=%s',(base,ident));alias=c.fetchone()
+ return alias['target_id'] if alias else ident
+
+def company_members(c,base,ident):
+ ident=canonical_company(c,base,ident)
+ c.execute('SELECT source_id FROM company_alias WHERE base=%s AND target_id=%s',(base,ident))
+ return [ident]+[r['source_id'] for r in c.fetchall()]
+
 def record_filter(base,query,kind=None):
  where=['base=%s'];args=[base]
  if kind:where.append('kind=%s');args.append(kind)
- if query.get('company_id'):where.append('company_id=%s');args.append(clean(query['company_id'],64))
+ if query.get('company_id'):
+  company=clean(query['company_id'],64);where.append('company_id IN (SELECT source_id FROM company_alias WHERE base=%s AND target_id=%s UNION SELECT %s)');args.extend([AREA_SOURCE.get(base,base),company,company])
  if query.get('status'):where.append('status=%s');args.append(clean(query['status'],40))
  if query.get('only_open')=='1':where.append("status NOT IN ('Concluído','Concluída','Arquivado','Cancelado','Contratado','Perdido','Descartado')")
  if query.get('native_only')=='1':where.append('EXISTS (SELECT 1 FROM record_operations ro WHERE ro.record_id=records.id AND ro.base=records.base)')
@@ -63,7 +74,9 @@ def record_filter(base,query,kind=None):
   if query.get(field):
    where.append('EXISTS (SELECT 1 FROM record_operations ro WHERE ro.record_id=records.id AND ro.base=records.base AND ro.'+field+'=%s)');args.append('' if query[field]=='__empty__' else clean(query[field],64))
  if query.get('q'):
-  where.append("title LIKE %s ESCAPE '!'");args.append('%'+clean(query['q'],100).replace('!','!!').replace('%','!%').replace('_','!_')+'%')
+  pattern='%'+clean(query['q'],100).replace('!','!!').replace('%','!%').replace('_','!_')+'%'
+  if query.get('search_body')=='1':where.append("(title LIKE %s ESCAPE '!' OR body LIKE %s ESCAPE '!')");args.extend([pattern,pattern])
+  else:where.append("title LIKE %s ESCAPE '!'");args.append(pattern)
  date_field=query.get('date_field','updated_at')
  require(date_field in {'updated_at','due_date','decision_date'},400,'Campo de data inválido.')
  column='updated_at' if date_field=='updated_at' else "(CASE WHEN due_date REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN due_date WHEN due_date REGEXP '^[0-9]{2}/[0-9]{2}/[0-9]{4}$' THEN CONCAT(SUBSTRING(due_date,7,4),'-',SUBSTRING(due_date,4,2),'-',SUBSTRING(due_date,1,2)) ELSE NULL END)"
@@ -129,11 +142,13 @@ class handler(BaseHTTPRequestHandler):
     if action=='users':return self.users(c,user,body)
     if action=='password':return self.change_password(c,user,body)
     base=query.get('base','');require(base in BASES and base in user['bases'],403,'Sem acesso a esta base.')
+    if query.get('company_id'):query['company_id']=canonical_company(c,AREA_SOURCE.get(base,base),clean(query['company_id'],64))
     if self.command!='GET':require(user['role'] in {'admin','editor'},403,'Seu acesso permite apenas consulta.')
     if action=='operators':
      require(self.command=='GET',405,'Método inválido.')
      return self.send(200,{'items':self.operators(c,base)})
     if action=='contact_link':return self.contact_link(c,user,base,body)
+    if action=='merge_companies':return self.merge_companies(c,user,base,query,body)
     if action=='groups':return self.groups(c,user,base,query,body)
     if action=='productivity':return self.productivity(c,user,base,query)
     if action=='pipeline':
@@ -189,11 +204,16 @@ class handler(BaseHTTPRequestHandler):
   fields=['name','legal_name','city','state','document','phone','email','owner','sector'] if iscompany else ['name','role','phone','email']
   if self.command=='GET':
    if ident:
+    if iscompany:ident=canonical_company(c,base,ident)
     c.execute('SELECT * FROM '+table+' WHERE base=%s AND id=%s',(base,ident));row=c.fetchone();require(row,404,'Cadastro não encontrado.');row['details']=unpack(row.pop('payload'))
     if iscompany:
-     c.execute('SELECT p.id,p.name,p.role,p.phone,p.email FROM company_contacts l JOIN contacts p ON p.base=l.base AND p.id=l.contact_id WHERE l.base=%s AND l.company_id=%s ORDER BY p.name LIMIT 1000',(base,ident));row['contacts']=c.fetchall()
+     members=company_members(c,base,ident)
+     c.execute('SELECT DISTINCT p.id,p.name,p.role,p.phone,p.email FROM company_contacts l JOIN contacts p ON p.base=l.base AND p.id=l.contact_id WHERE l.base=%s AND l.company_id IN ('+','.join(['%s']*len(members))+') ORDER BY p.name',[base]+members);row['contacts']=c.fetchall()
+     c.execute('SELECT p.* FROM company_alias a JOIN companies p ON p.base=a.base AND p.id=a.source_id WHERE a.base=%s AND a.target_id=%s ORDER BY p.name',(base,ident));row['merged_companies']=c.fetchall()
+     for merged in row['merged_companies']:
+      merged['details']=unpack(merged.pop('payload'));merged['details'].pop('raw',None)
     else:
-     c.execute('SELECT p.id,p.name,p.city,p.state FROM company_contacts l JOIN companies p ON p.base=l.base AND p.id=l.company_id WHERE l.base=%s AND l.contact_id=%s LIMIT 1000',(base,ident));row['companies']=c.fetchall()
+     c.execute('SELECT DISTINCT p.id,p.name,p.city,p.state FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN companies p ON p.base=l.base AND p.id=COALESCE(a.target_id,l.company_id) WHERE l.base=%s AND l.contact_id=%s',(base,ident));row['companies']=c.fetchall()
     if area in AREA_SOURCE and iscompany:
      c.execute('SELECT owner_name,source_kind,snapshot_at FROM company_area WHERE area=%s AND source_base=%s AND company_id=%s',(area,base,ident));assignment=c.fetchone()
      row['owner']=assignment['owner_name'] if assignment else 'Não identificado na extração'
@@ -205,11 +225,15 @@ class handler(BaseHTTPRequestHandler):
     row['area']=area
     return self.send(200,row)
    offset=pagination(query);q=clean(query.get('q',''),100).strip();where='base=%s';args=[base]
+   if iscompany:where+=' AND NOT EXISTS (SELECT 1 FROM company_alias ca WHERE ca.base=companies.base AND ca.source_id=companies.id)'
    if q:
     search_fields=['name','legal_name','document','email','phone'] if iscompany else ['name','email','phone']
     for token in q.split(None,7):
      pattern='%'+token.replace('!','!!').replace('%','!%').replace('_','!_')+'%'
-     where+=' AND ('+' OR '.join(f+" LIKE %s ESCAPE '!'" for f in search_fields)+')';args.extend([pattern]*len(search_fields))
+     predicate=' OR '.join(f+" LIKE %s ESCAPE '!'" for f in search_fields);args.extend([pattern]*len(search_fields))
+     if iscompany:
+      predicate+=" OR EXISTS (SELECT 1 FROM company_alias ca JOIN companies old ON old.base=ca.base AND old.id=ca.source_id WHERE ca.base=companies.base AND ca.target_id=companies.id AND ("+' OR '.join('old.'+f+" LIKE %s ESCAPE '!'" for f in search_fields)+'))';args.extend([pattern]*len(search_fields))
+     where+=' AND ('+predicate+')'
    if iscompany and query.get('state'):where+=' AND state=%s';args.append(clean(query['state'],32))
    if iscompany and query.get('owner'):
     owner=clean(query['owner'],255)
@@ -223,6 +247,10 @@ class handler(BaseHTTPRequestHandler):
     for row in rows:
      assignment=owners.get(row['id'],{})
      row.update(owner=assignment.get('owner_name','Não identificado na extração'),owner_source=assignment.get('source_kind'),owner_snapshot_at=assignment.get('snapshot_at'))
+   if iscompany and rows:
+    ids=[r['id'] for r in rows];marks=','.join(['%s']*len(ids))
+    c.execute('SELECT COALESCE(a.target_id,l.company_id) company_id,COUNT(DISTINCT p.id) total FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN contacts p ON p.base=l.base AND p.id=l.contact_id WHERE l.base=%s AND l.company_id IN (SELECT source_id FROM company_alias WHERE base=%s AND target_id IN ('+marks+') UNION SELECT id FROM companies WHERE base=%s AND id IN ('+marks+')) GROUP BY COALESCE(a.target_id,l.company_id)',[base,base]+ids+[base]+ids);counts={r['company_id']:r['total'] for r in c.fetchall()}
+    for row in rows:row['contact_count']=counts.get(row['id'],0)
    return self.send(200,{'items':rows[:limit],'has_more':len(rows)>limit,'offset':offset,'limit':limit})
   require(self.command in {'POST','PATCH'},405,'Método inválido.');require(body.get('name'),400,'Informe o nome.')
   require(user['role']=='admin',403,'Somente o master pode alterar cadastros compartilhados. Atendimentos podem ser registrados na sua área.')
@@ -230,12 +258,13 @@ class handler(BaseHTTPRequestHandler):
   area_owner=values.get('owner','')
   if area in AREA_SOURCE and iscompany:fields.remove('owner');values.pop('owner')
   if self.command=='PATCH':
+   if iscompany:ident=canonical_company(c,base,ident)
    require(ident,400,'Informe o cadastro.');c.execute('SELECT id FROM '+table+' WHERE base=%s AND id=%s',(base,ident));require(c.fetchone(),404,'Cadastro não encontrado.')
    c.execute('UPDATE '+table+' SET '+','.join(f+'=%s' for f in fields)+' WHERE base=%s AND id=%s',tuple(values.values())+(base,ident))
   else:
    company_id=None
    if not iscompany and body.get('company_id'):
-    company_id=clean(body['company_id'],64);c.execute('SELECT id FROM companies WHERE base=%s AND id=%s',(base,company_id));require(c.fetchone(),400,'Empresa não encontrada.')
+    company_id=canonical_company(c,base,clean(body['company_id'],64));c.execute('SELECT id FROM companies WHERE base=%s AND id=%s',(base,company_id));require(c.fetchone(),400,'Empresa não encontrada.')
    ident='new-'+str(uuid.uuid4());c.execute('INSERT INTO '+table+' (base,id,'+','.join(fields)+',payload) VALUES('+','.join(['%s']*(len(fields)+3))+')',(base,ident,*values.values(),pack({'created_in':'Jarvis'})))
    if company_id:
     c.execute('INSERT INTO company_contacts(base,company_id,contact_id) VALUES(%s,%s,%s)',(base,company_id,ident))
@@ -247,6 +276,7 @@ class handler(BaseHTTPRequestHandler):
   if self.command=='GET':
    if query.get('id'):
     c.execute('SELECT * FROM records WHERE id=%s AND base=%s AND kind=%s',(query['id'],base,kind));row=c.fetchone();require(row,404,'Registro não encontrado.')
+    row['company_id']=canonical_company(c,AREA_SOURCE.get(base,base),row['company_id'])
     c.execute('SELECT payload FROM record_operations WHERE record_id=%s AND base=%s',(row['id'],base));op=c.fetchone();row['operation']=unpack(op['payload']) if op else {}
     labels={}
     for key,table,column,scope in [('assignee_id','users','name',None),('contact_id','contacts','name',AREA_SOURCE.get(base,base)),('product_id','records','title',base)]:
@@ -264,10 +294,14 @@ class handler(BaseHTTPRequestHandler):
     return self.send(200,row)
    where,args=record_filter(base,query,kind)
    page_offset=pagination(query)
-   limit=8 if query.get('suggest')=='1' else 50
+   page_size=int(query.get('page_size','50'));require(page_size in [10,25,50],400,'Tamanho de página inválido.')
+   limit=8 if query.get('suggest')=='1' else page_size
    c.execute('SELECT * FROM records WHERE '+where+' ORDER BY updated_at DESC,id DESC LIMIT %s OFFSET %s',args+[limit+1,page_offset]);rows=c.fetchall();items=rows[:limit]
    company_ids=list({r['company_id'] for r in items if r['company_id']});companies={}
    if company_ids:
+    c.execute('SELECT source_id,target_id FROM company_alias WHERE base=%s AND source_id IN ('+','.join(['%s']*len(company_ids))+')',[AREA_SOURCE.get(base,base)]+company_ids);aliases={r['source_id']:r['target_id'] for r in c.fetchall()}
+    for r in items:r['company_id']=aliases.get(r['company_id'],r['company_id'])
+    company_ids=list({r['company_id'] for r in items if r['company_id']})
     c.execute('SELECT id,name FROM companies WHERE base=%s AND id IN ('+','.join(['%s']*len(company_ids))+')',[AREA_SOURCE.get(base,base)]+company_ids);companies={r['id']:r['name'] for r in c.fetchall()}
    for item in items:item['company_name']=companies.get(item['company_id'],'')
    if items:
@@ -283,6 +317,7 @@ class handler(BaseHTTPRequestHandler):
   if due:due=iso_date(due)
   amount=decimal.Decimal(str(body.get('amount') or '0'));require(amount.is_finite() and 0<=amount<10**15,400,'Valor inválido.')
   company_id=clean(body.get('company_id',''),64) or None
+  company_id=canonical_company(c,AREA_SOURCE.get(base,base),company_id)
   if company_id:
    c.execute('SELECT id FROM companies WHERE base=%s AND id=%s',(AREA_SOURCE.get(base,base),company_id));require(c.fetchone(),400,'Empresa não encontrada nesta base.')
   ident=query.get('id','')
@@ -314,7 +349,8 @@ class handler(BaseHTTPRequestHandler):
   if result['assignee_id']:require(result['assignee_id'] in {r['id'] for r in self.operators(c,base)},400,'Responsável sem acesso à área.')
   if result['contact_id']:
    require(company_id,400,'Selecione a empresa antes do contato.')
-   c.execute('SELECT contact_id FROM company_contacts WHERE base=%s AND company_id=%s AND contact_id=%s',(AREA_SOURCE.get(base,base),company_id,result['contact_id']));require(c.fetchone(),400,'Contato não vinculado à empresa.')
+   members=company_members(c,AREA_SOURCE.get(base,base),company_id)
+   c.execute('SELECT contact_id FROM company_contacts WHERE base=%s AND company_id IN ('+','.join(['%s']*len(members))+') AND contact_id=%s',[AREA_SOURCE.get(base,base)]+members+[result['contact_id']]);require(c.fetchone(),400,'Contato não vinculado à empresa.')
   if result['product_id']:
    c.execute("SELECT id FROM records WHERE id=%s AND base=%s AND kind='products'",(result['product_id'],base));require(c.fetchone(),400,'Produto de outra área ou não encontrado.')
   for field,limit in [('probability',100),('quantity',1000000000),('unit_price',10**15)]:
@@ -341,10 +377,12 @@ class handler(BaseHTTPRequestHandler):
  def contact_link(self,c,user,base,body):
   require(self.command=='POST' and user['role']=='admin',403,'Somente o master pode alterar vínculos compartilhados.')
   source=AREA_SOURCE.get(base,base);company=clean(body.get('company_id',''),64);contact=clean(body.get('contact_id',''),64)
+  company=canonical_company(c,source,company)
   for table,ident in [('companies',company),('contacts',contact)]:
    c.execute('SELECT id FROM '+table+' WHERE base=%s AND id=%s',(source,ident));require(c.fetchone(),400,'Cadastro não encontrado nesta origem.')
   require(body.get('mode','link') in ['link','unlink'],400,'Operação inválida.')
-  if body.get('mode')=='unlink':c.execute('DELETE FROM company_contacts WHERE base=%s AND company_id=%s AND contact_id=%s',(source,company,contact))
+  if body.get('mode')=='unlink':
+   members=company_members(c,source,company);c.execute('DELETE FROM company_contacts WHERE base=%s AND company_id IN ('+','.join(['%s']*len(members))+') AND contact_id=%s',[source]+members+[contact])
   else:c.execute('INSERT IGNORE INTO company_contacts(base,company_id,contact_id) VALUES(%s,%s,%s)',(source,company,contact))
   self.audit(c,user,'contact_'+body.get('mode','link'),company+':'+contact);return self.send(200,{'ok':True})
 
@@ -375,4 +413,43 @@ class handler(BaseHTTPRequestHandler):
   c.execute("SELECT u.name,r.status,COUNT(*) total,SUM(r.amount) amount FROM records r JOIN record_operations o ON o.record_id=r.id AND o.base=r.base LEFT JOIN users u ON u.id="+owner+" WHERE r.base=%s AND r.kind='proposals' AND r.updated_at>=%s AND r.updated_at<%s"+(' AND '+owner+'=%s' if selected else '')+" GROUP BY u.name,r.status ORDER BY u.name,r.status",[base,start,until]+([selected] if selected else []));proposals=c.fetchall()
   c.execute("SELECT COALESCE(o.activity_date,DATE(r.updated_at)) day,u.name,o.contact_method,COUNT(*) total,COUNT(DISTINCT r.company_id) companies FROM records r JOIN record_operations o ON o.record_id=r.id AND o.base=r.base LEFT JOIN users u ON u.id="+owner+" WHERE r.base=%s AND r.kind='notes' AND COALESCE(o.activity_date,DATE(r.updated_at))>=%s AND COALESCE(o.activity_date,DATE(r.updated_at))<=%s"+(' AND '+owner+'=%s' if selected else '')+" GROUP BY day,u.name,o.contact_method ORDER BY day,u.name,o.contact_method",[base,start,end]+([selected] if selected else []));contacts=c.fetchall()
   return self.send(200,{'items':actions,'proposals':proposals,'contacts':contacts,'from':start,'to':end})
+
+ def merge_companies(self,c,user,area,query,body):
+  require(user['role']=='admin',403,'Somente o master pode mesclar empresas.')
+  require(self.command in ['GET','POST'],405,'Método inválido.')
+  data=query if self.command=='GET' else body;source=AREA_SOURCE.get(area,area)
+  source_id=clean(data.get('source_id',''),64);target_id=clean(data.get('target_id',''),64)
+  require(source_id and target_id and source_id!=target_id,400,'Informe duas empresas diferentes da mesma base.')
+  c.connection.begin()
+  c.execute('SELECT * FROM companies WHERE base=%s AND id IN (%s,%s) ORDER BY id FOR UPDATE',(source,source_id,target_id));rows={r['id']:r for r in c.fetchall()}
+  require(len(rows)==2,404,'Uma das empresas não existe nesta base.')
+  require(canonical_company(c,source,source_id)==source_id and canonical_company(c,source,target_id)==target_id,409,'Um dos IDs já foi mesclado. Abra a ficha principal e gere outra prévia.')
+  groups={ident:company_members(c,source,ident) for ident in [source_id,target_id]};all_ids=sorted(set(groups[source_id]+groups[target_id]));marks=','.join(['%s']*len(all_ids))
+  c.execute('SELECT company_id,contact_id FROM company_contacts WHERE base=%s AND company_id IN ('+marks+') ORDER BY company_id,contact_id',[source]+all_ids);links=c.fetchall()
+  c.execute('SELECT * FROM company_area WHERE source_base=%s AND company_id IN ('+marks+') ORDER BY area,company_id',[source]+all_ids);owners=c.fetchall()
+  areas=[key for key in BASES if AREA_SOURCE.get(key,key)==source]
+  c.execute('SELECT base,kind,COUNT(*) total FROM records WHERE base IN ('+','.join(['%s']*len(areas))+') AND company_id IN ('+marks+') GROUP BY base,kind ORDER BY base,kind',areas+all_ids);record_counts=c.fetchall()
+  backup={'companies':[{**r,'payload':r['payload'].hex()} for r in rows.values()],'members':groups,'owners':owners,'links':links,'records':record_counts}
+  encoded=json.dumps(backup,sort_keys=True,default=json_value,ensure_ascii=False).encode();token=hashlib.sha256(encoded).hexdigest()
+  profile_fields=['name','legal_name','document','city','state','phone','email','owner','sector'];left=rows[source_id];right=rows[target_id]
+  conflicts=[{'field':key,'source':left[key],'target':right[key]} for key in profile_fields if left.get(key) and right.get(key) and left[key]!=right[key]]
+  owner_conflicts=[]
+  for item in owners:
+   if item['company_id']==source_id:
+    existing=next((o for o in owners if o['company_id']==target_id and o['area']==item['area']),None)
+    if existing and existing['owner_name']!=item['owner_name']:owner_conflicts.append({'area':BASES.get(item['area'],item['area']),'source':item['owner_name'],'target':existing['owner_name']})
+  preview={'source':{k:left.get(k) for k in ['id','name','document']},'target':{k:right.get(k) for k in ['id','name','document']},'contacts':len({r['contact_id'] for r in links}),'records':record_counts,'conflicts':conflicts,'owner_conflicts':owner_conflicts,'token':token,'affected_areas':[BASES[k] for k in areas]}
+  if self.command=='GET':c.connection.rollback();return self.send(200,preview)
+  require(body.get('confirmed') is True and hmac.compare_digest(str(body.get('token','')),token),409,'A prévia mudou ou não foi confirmada. Revise a mesclagem novamente.')
+  merge_id=str(uuid.uuid4())
+  c.execute('INSERT INTO company_merge_log(id,base,source_id,target_id,user_id,payload) VALUES(%s,%s,%s,%s,%s,%s)',(merge_id,source,source_id,target_id,user['id'],gzip.compress(encoded)))
+  updates={key:left[key] for key in profile_fields if not right.get(key) and left.get(key)}
+  if updates:c.execute('UPDATE companies SET '+','.join(k+'=%s' for k in updates)+' WHERE base=%s AND id=%s',list(updates.values())+[source,target_id])
+  for owner in owners:
+   if owner['company_id']==source_id:
+    c.execute('INSERT INTO company_area(area,source_base,company_id,owner_name,source_kind,snapshot_at) VALUES(%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE owner_name=IF(owner_name=\'\',VALUES(owner_name),owner_name)',(owner['area'],source,target_id,owner['owner_name'],owner['source_kind'],owner['snapshot_at']))
+  c.execute('UPDATE company_alias SET target_id=%s WHERE base=%s AND target_id=%s',(target_id,source,source_id))
+  c.execute('INSERT INTO company_alias(base,source_id,target_id,merged_by) VALUES(%s,%s,%s,%s)',(source,source_id,target_id,user['id']))
+  self.audit(c,user,'merge_companies',source_id+'->'+target_id);c.connection.commit()
+  return self.send(200,{'ok':True,'id':target_id,'merge_id':merge_id,'contacts':preview['contacts']})
 
