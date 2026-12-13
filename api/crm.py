@@ -60,6 +60,14 @@ def company_members(c,base,ident):
  c.execute('SELECT source_id FROM company_alias WHERE base=%s AND target_id=%s',(base,ident))
  return [ident]+[r['source_id'] for r in c.fetchall()]
 
+def page_window(query,total,limit):
+ pages=max(1,(total+limit-1)//limit)
+ if query.get('page'):
+  page=int(query['page']);require(page>=1,400,'Informe uma página a partir de 1.');offset=(page-1)*limit
+ else:offset=pagination(query)
+ offset=min(offset,(pages-1)*limit)
+ return {'total':total,'total_pages':pages,'page':offset//limit+1,'offset':offset,'limit':limit}
+
 def record_filter(base,query,kind=None):
  where=['base=%s'];args=[base]
  if kind:where.append('kind=%s');args.append(kind)
@@ -240,8 +248,12 @@ class handler(BaseHTTPRequestHandler):
     if area in AREA_SOURCE:
      where+=' AND EXISTS (SELECT 1 FROM company_area ca WHERE ca.area=%s AND ca.source_base=companies.base AND ca.company_id=companies.id AND ca.owner_name=%s)';args.extend([area,owner])
     else:where+=' AND owner=%s';args.append(owner)
+   if not iscompany and query.get('unlinked')=='1':where+=' AND NOT EXISTS (SELECT 1 FROM company_contacts l WHERE l.base=contacts.base AND l.contact_id=contacts.id)'
    limit=8 if query.get('suggest')=='1' else 50
-   c.execute('SELECT id,'+','.join(fields)+' FROM '+table+' WHERE '+where+' ORDER BY name,id LIMIT %s OFFSET %s',tuple(args+[limit+1,offset]));rows=c.fetchall()
+   meta={}
+   if query.get('suggest')!='1':
+    c.execute('SELECT COUNT(*) total FROM '+table+' WHERE '+where,args);meta=page_window(query,c.fetchone()['total'],limit);offset=meta['offset']
+   c.execute('SELECT id,'+','.join(fields)+' FROM '+table+' WHERE '+where+" ORDER BY (TRIM(COALESCE(name,''))=''),name,id LIMIT %s OFFSET %s",tuple(args+[limit+1,offset]));rows=c.fetchall()
    if area in AREA_SOURCE and iscompany and rows:
     c.execute('SELECT company_id,owner_name,source_kind,snapshot_at FROM company_area WHERE area=%s AND source_base=%s AND company_id IN ('+','.join(['%s']*len(rows))+')',(area,base,*[r['id'] for r in rows]));owners={r['company_id']:r for r in c.fetchall()}
     for row in rows:
@@ -251,7 +263,11 @@ class handler(BaseHTTPRequestHandler):
     ids=[r['id'] for r in rows];marks=','.join(['%s']*len(ids))
     c.execute('SELECT COALESCE(a.target_id,l.company_id) company_id,COUNT(DISTINCT p.id) total FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN contacts p ON p.base=l.base AND p.id=l.contact_id WHERE l.base=%s AND l.company_id IN (SELECT source_id FROM company_alias WHERE base=%s AND target_id IN ('+marks+') UNION SELECT id FROM companies WHERE base=%s AND id IN ('+marks+')) GROUP BY COALESCE(a.target_id,l.company_id)',[base,base]+ids+[base]+ids);counts={r['company_id']:r['total'] for r in c.fetchall()}
     for row in rows:row['contact_count']=counts.get(row['id'],0)
-   return self.send(200,{'items':rows[:limit],'has_more':len(rows)>limit,'offset':offset,'limit':limit})
+   if not iscompany and rows:
+    ids=[r['id'] for r in rows];c.execute('SELECT DISTINCT l.contact_id,p.id,p.name FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN companies p ON p.base=l.base AND p.id=COALESCE(a.target_id,l.company_id) WHERE l.base=%s AND l.contact_id IN ('+','.join(['%s']*len(ids))+') ORDER BY p.name',[base]+ids);linked={}
+    for link in c.fetchall():linked.setdefault(link['contact_id'],[]).append({'id':link['id'],'name':link['name']})
+    for row in rows:row['companies']=linked.get(row['id'],[])
+   return self.send(200,{'items':rows[:limit],'has_more':len(rows)>limit,'offset':offset,'limit':limit,**meta})
   require(self.command in {'POST','PATCH'},405,'Método inválido.');require(body.get('name'),400,'Informe o nome.')
   require(user['role']=='admin',403,'Somente o master pode alterar cadastros compartilhados. Atendimentos podem ser registrados na sua área.')
   values={f:clean(body.get(f,''),10000 if f=='legal_name' else (500 if f in {'name','email','role'} else (32 if f=='state' else 100 if f=='document' else 255))) for f in fields}
@@ -296,6 +312,9 @@ class handler(BaseHTTPRequestHandler):
    page_offset=pagination(query)
    page_size=int(query.get('page_size','50'));require(page_size in [10,25,50],400,'Tamanho de página inválido.')
    limit=8 if query.get('suggest')=='1' else page_size
+   meta={}
+   if query.get('suggest')!='1':
+    c.execute('SELECT COUNT(*) total FROM records WHERE '+where,args);meta=page_window(query,c.fetchone()['total'],limit);page_offset=meta['offset']
    c.execute('SELECT * FROM records WHERE '+where+' ORDER BY updated_at DESC,id DESC LIMIT %s OFFSET %s',args+[limit+1,page_offset]);rows=c.fetchall();items=rows[:limit]
    company_ids=list({r['company_id'] for r in items if r['company_id']});companies={}
    if company_ids:
@@ -311,7 +330,7 @@ class handler(BaseHTTPRequestHandler):
      c.execute('SELECT id,name FROM users WHERE id IN ('+','.join(['%s']*len(ids))+')',ids);people={r['id']:r['name'] for r in c.fetchall()}
     for item in items:
      op=operations.get(item['id'],{});item.update(operation=op,assignee_name=people.get(op.get('assignee_id'),''))
-   return self.send(200,{'items':items,'has_more':len(rows)>limit,'offset':page_offset})
+   return self.send(200,{'items':items,'has_more':len(rows)>limit,'offset':page_offset,**meta})
   require(self.command in {'POST','PATCH'},405,'Método inválido.')
   title=clean(body.get('title',''));require(title,400,'Informe o título.');status=clean(body.get('status','Aberto'),40);content=clean(body.get('body',''),20000);due=clean(body.get('due_date',''),32)
   if due:due=iso_date(due)
