@@ -469,7 +469,8 @@ class handler(BaseHTTPRequestHandler):
    event='privacy_request'
   else:
    ident=q.get('id');status=body.get('status');require(status in ('Em análise','Concluído','Recebido'),400,'Situação inválida.')
-   c.execute('UPDATE crm_privacy SET status=%s WHERE base=%s AND id=%s',(status,source,ident));require(c.rowcount,404,'Pedido não localizado ou sem mudança.')
+   c.execute('SELECT id FROM crm_privacy WHERE base=%s AND id=%s FOR UPDATE',(source,ident));require(c.fetchone(),404,'Pedido não localizado.')
+   c.execute('UPDATE crm_privacy SET status=%s WHERE base=%s AND id=%s',(status,source,ident))
    event='privacy_'+status
   self.audit(c,user,event,ident);c.connection.commit();return self.send(200,{'id':ident})
 
