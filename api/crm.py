@@ -11,7 +11,7 @@ CONSTRUCTION_AREAS={'rede_obras':'Rede de Obras','construcompras':'Construcompra
 BASES.update(CONSTRUCTION_AREAS)
 AREA_SOURCE.update({area:'construtoras' for area in CONSTRUCTION_AREAS})
 AREA_OWNER.update(CONSTRUCTION_AREAS)
-KINDS={'notes','tasks','proposals','products','tickets'}
+KINDS={'notes','tasks','proposals','products','tickets','opportunities','competitors','support'}
 ROLES={'admin','editor','reader'}
 def password_hash(password):
  salt=secrets.token_hex(16)
@@ -119,8 +119,15 @@ class handler(BaseHTTPRequestHandler):
      require(self.command=='POST',405,'Método inválido.');c.execute('DELETE FROM sessions WHERE token_hash=%s',(digest,));return self.send(200,{'ok':True},self.cookie('',0))
     if action=='session':return self.send(200,{'user':user,'bases':{b:BASES[b] for b in user['bases'] if b in BASES}})
     if action=='users':return self.users(c,user,body)
+    if action=='password':return self.change_password(c,user,body)
     base=query.get('base','');require(base in BASES and base in user['bases'],403,'Sem acesso a esta base.')
     if self.command!='GET':require(user['role'] in {'admin','editor'},403,'Seu acesso permite apenas consulta.')
+    if action=='operators':
+     require(self.command=='GET',405,'Método inválido.')
+     return self.send(200,{'items':self.operators(c,base)})
+    if action=='contact_link':return self.contact_link(c,user,base,body)
+    if action=='groups':return self.groups(c,user,base,query,body)
+    if action=='productivity':return self.productivity(c,user,base,query)
     if action=='dashboard':
      require(self.command=='GET',405,'Método inválido.')
      c.execute('SELECT source,rows_done,complete,updated_at FROM import_progress WHERE source LIKE %s',(AREA_SOURCE.get(base,base)+'/%',));imports=c.fetchall()
@@ -224,6 +231,12 @@ class handler(BaseHTTPRequestHandler):
   if self.command=='GET':
    if query.get('id'):
     c.execute('SELECT * FROM records WHERE id=%s AND base=%s AND kind=%s',(query['id'],base,kind));row=c.fetchone();require(row,404,'Registro não encontrado.')
+    c.execute('SELECT payload FROM record_operations WHERE record_id=%s AND base=%s',(row['id'],base));op=c.fetchone();row['operation']=unpack(op['payload']) if op else {}
+    labels={}
+    for key,table,column,scope in [('assignee_id','users','name',None),('contact_id','contacts','name',AREA_SOURCE.get(base,base)),('product_id','records','title',base)]:
+     if row['operation'].get(key):
+      c.execute('SELECT '+column+' AS label FROM '+table+' WHERE id=%s'+(' AND base=%s' if scope else ''),[row['operation'][key]]+([scope] if scope else []));label=c.fetchone();labels[key]=label['label'] if label else 'Não disponível'
+    row['operation_labels']=labels
     c.execute('SELECT payload FROM record_source_details WHERE record_id=%s AND base=%s',(row['id'],base));source=c.fetchone();row['source_details']=unpack(source['payload']) if source else None
     c.execute('SELECT name FROM companies WHERE base=%s AND id=%s',(AREA_SOURCE.get(base,base),row['company_id']));company=c.fetchone();row['company_name']=company['name'] if company else ''
     if row['source_details']:
@@ -249,10 +262,85 @@ class handler(BaseHTTPRequestHandler):
   if company_id:
    c.execute('SELECT id FROM companies WHERE base=%s AND id=%s',(AREA_SOURCE.get(base,base),company_id));require(c.fetchone(),400,'Empresa não encontrada nesta base.')
   ident=query.get('id','')
+  operation=body.get('operation')
+  if 'operation' not in body and self.command=='PATCH':
+   c.execute('SELECT payload FROM record_operations WHERE record_id=%s AND base=%s',(ident,base));old_operation=c.fetchone();operation=unpack(old_operation['payload']) if old_operation else None
+  if operation is not None:operation=self.validate_operation(c,base,company_id,operation)
+  c.connection.begin()
   if self.command=='PATCH':
    c.execute('SELECT id FROM records WHERE id=%s AND base=%s AND kind=%s',(ident,base,kind));require(c.fetchone(),404,'Registro não encontrado.')
    c.execute('UPDATE records SET title=%s,status=%s,body=%s,due_date=%s,amount=%s,company_id=%s WHERE id=%s AND base=%s AND kind=%s',(title,status,content,due,amount,company_id,ident,base,kind))
   else:
    ident=str(uuid.uuid4());c.execute('INSERT INTO records(id,base,kind,company_id,title,status,body,due_date,amount,created_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)',(ident,base,kind,company_id,title,status,content,due,amount,user['id']))
-  self.audit(c,user,'save_'+kind,ident);return self.send(200,{'ok':True,'id':ident})
+  if operation is not None:
+   c.execute('INSERT INTO record_operations(record_id,base,payload) VALUES(%s,%s,%s) ON DUPLICATE KEY UPDATE payload=VALUES(payload)',(ident,base,pack(operation)))
+  self.audit(c,user,'save_'+kind,ident);c.connection.commit();return self.send(200,{'ok':True,'id':ident})
+
+ def operators(self,c,base):
+  c.execute('SELECT id,name,role,bases FROM users WHERE active=TRUE ORDER BY name')
+  return [{'id':r['id'],'name':r['name']} for r in c.fetchall() if r['role']=='admin' or base in parse_bases(r['bases'])]
+
+ def validate_operation(self,c,base,company_id,value):
+  require(isinstance(value,dict),400,'Detalhes inválidos.')
+  result={k:clean(value.get(k,''),500 if k=='competitor' else 64) for k in ['assignee_id','contact_id','product_id','priority','stage','probability','quantity','unit_price','start_time','competitor']}
+  if result['assignee_id']:require(result['assignee_id'] in {r['id'] for r in self.operators(c,base)},400,'Responsável sem acesso à área.')
+  if result['contact_id']:
+   require(company_id,400,'Selecione a empresa antes do contato.')
+   c.execute('SELECT contact_id FROM company_contacts WHERE base=%s AND company_id=%s AND contact_id=%s',(AREA_SOURCE.get(base,base),company_id,result['contact_id']));require(c.fetchone(),400,'Contato não vinculado à empresa.')
+  if result['product_id']:
+   c.execute("SELECT id FROM records WHERE id=%s AND base=%s AND kind='products'",(result['product_id'],base));require(c.fetchone(),400,'Produto de outra área ou não encontrado.')
+  for field,limit in [('probability',100),('quantity',1000000000),('unit_price',10**15)]:
+   if result[field]:
+    number=decimal.Decimal(result[field]);require(number.is_finite() and 0<=number<=limit,400,'Valor inválido em '+field)
+  require(not result['priority'] or result['priority'] in ['Baixa','Normal','Alta','Urgente'],400,'Prioridade inválida.')
+  if result['start_time']:
+   try:time=datetime.time.fromisoformat(result['start_time'])
+   except ValueError:raise APIError(400,'Horário inválido.')
+   require(len(result['start_time'])==5 and time.tzinfo is None,400,'Horário inválido.')
+  return result
+
+ def change_password(self,c,user,body):
+  require(self.command=='POST',405,'Método inválido.')
+  target=clean(body.get('user_id',user['id']),36)
+  require(target==user['id'] or user['role']=='admin',403,'Acesso restrito.')
+  c.execute('SELECT password_hash FROM users WHERE id=%s',(target,));row=c.fetchone();require(row,404,'Usuário não encontrado.')
+  if target==user['id']:require(verify_password(clean(body.get('current_password',''),256),row['password_hash']),403,'Senha atual incorreta.')
+  password=clean(body.get('password',''),256);require(len(password)>=14,400,'Use pelo menos 14 caracteres na nova senha.')
+  c.execute('UPDATE users SET password_hash=%s WHERE id=%s',(password_hash(password),target))
+  c.execute('DELETE FROM sessions WHERE user_id=%s',(target,));self.audit(c,user,'change_password',target)
+  return self.send(200,{'ok':True,'login_required':target==user['id']})
+
+ def contact_link(self,c,user,base,body):
+  require(self.command=='POST' and user['role']=='admin',403,'Somente o master pode alterar vínculos compartilhados.')
+  source=AREA_SOURCE.get(base,base);company=clean(body.get('company_id',''),64);contact=clean(body.get('contact_id',''),64)
+  for table,ident in [('companies',company),('contacts',contact)]:
+   c.execute('SELECT id FROM '+table+' WHERE base=%s AND id=%s',(source,ident));require(c.fetchone(),400,'Cadastro não encontrado nesta origem.')
+  require(body.get('mode','link') in ['link','unlink'],400,'Operação inválida.')
+  if body.get('mode')=='unlink':c.execute('DELETE FROM company_contacts WHERE base=%s AND company_id=%s AND contact_id=%s',(source,company,contact))
+  else:c.execute('INSERT IGNORE INTO company_contacts(base,company_id,contact_id) VALUES(%s,%s,%s)',(source,company,contact))
+  self.audit(c,user,'contact_'+body.get('mode','link'),company+':'+contact);return self.send(200,{'ok':True})
+
+ def groups(self,c,user,base,query,body):
+  if self.command=='GET':
+   c.execute('SELECT id,name,description,members,active FROM workgroups WHERE base=%s ORDER BY name',(base,));rows=c.fetchall()
+   for r in rows:r['members']=json.loads(r['members'])
+   return self.send(200,{'items':rows})
+  require(user['role']=='admin' and self.command in ['POST','PATCH'],403,'Somente o master pode administrar grupos.')
+  name=clean(body.get('name',''),200);description=clean(body.get('description',''),5000);members=body.get('members',[]);active=body.get('active',True)
+  require(name and isinstance(members,list) and isinstance(active,bool) and len(members)<=500,400,'Confira os dados do grupo.')
+  allowed={r['id'] for r in self.operators(c,base)};require(all(isinstance(m,str) and m in allowed for m in members),400,'Membro sem acesso à área.')
+  ident=clean(query.get('id',''),36)
+  if self.command=='PATCH':
+   c.execute('SELECT id FROM workgroups WHERE id=%s AND base=%s',(ident,base));require(c.fetchone(),404,'Grupo não encontrado.')
+   c.execute('UPDATE workgroups SET name=%s,description=%s,members=%s,active=%s WHERE id=%s AND base=%s',(name,description,json.dumps(list(dict.fromkeys(members))),active,ident,base))
+  else:
+   ident=str(uuid.uuid4());c.execute('INSERT INTO workgroups(id,base,name,description,members,active) VALUES(%s,%s,%s,%s,%s,%s)',(ident,base,name,description,json.dumps(list(dict.fromkeys(members))),active))
+  self.audit(c,user,'save_group',base+':'+ident);return self.send(200,{'ok':True,'id':ident})
+
+ def productivity(self,c,user,base,query):
+  require(self.command=='GET',405,'Método inválido.')
+  start=iso_date(query.get('from') or datetime.date.today().replace(day=1).isoformat());end=iso_date(query.get('to') or datetime.date.today().isoformat());require(start<=end and end<'9999-12-31',400,'Período inválido.')
+  until=(datetime.date.fromisoformat(end)+datetime.timedelta(days=1)).isoformat()
+  c.execute("SELECT u.name,r.kind,COUNT(*) total FROM audit_log a JOIN records r ON r.id=a.entity JOIN users u ON u.id=a.user_id WHERE r.base=%s AND a.action=CONCAT('save_',r.kind) AND a.created_at>=%s AND a.created_at<%s GROUP BY u.name,r.kind ORDER BY u.name,r.kind",(base,start,until))
+  return self.send(200,{'items':c.fetchall(),'from':start,'to':end})
 
