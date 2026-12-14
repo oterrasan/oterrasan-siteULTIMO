@@ -13,6 +13,12 @@ BASES.update(CONSTRUCTION_AREAS)
 AREA_SOURCE.update({area:'construtoras' for area in CONSTRUCTION_AREAS})
 AREA_OWNER.update(CONSTRUCTION_AREAS)
 KINDS={'notes','tasks','proposals','products','tickets','opportunities','competitors','support'}
+SUPPORT_CM_AREAS=set(AREA_SOURCE.keys())
+SUPPORT_RDO_AREAS={area for area,source in AREA_SOURCE.items() if source=='fornecedores'}
+def support_channels(area):
+ if area in SUPPORT_RDO_AREAS:return {'CM','RDO'}
+ if area in SUPPORT_CM_AREAS:return {'CM'}
+ return set()
 ROLES={'admin','editor','reader'}
 def password_hash(password):
  salt=secrets.token_hex(16)
@@ -397,6 +403,12 @@ class handler(BaseHTTPRequestHandler):
       c.execute('SELECT id,name,role FROM contacts WHERE base=%s AND id IN ('+','.join(['%s']*len(ids))+')',[AREA_SOURCE.get(base,base)]+ids);row['source_details']['contacts']=c.fetchall()
     return self.send(200,row)
    where,args=record_filter(base,query,kind)
+   if kind=='support' and query.get('canal'):
+    canal=clean(query['canal'],20);require(canal in ('CM','RDO'),400,'Canal inválido.')
+    c.execute('SELECT record_id,payload FROM record_operations WHERE base=%s AND record_id IN (SELECT id FROM records WHERE '+where+')',[base]+args)
+    matched=[row['record_id'] for row in c.fetchall() if unpack(row['payload']).get('canal')==canal]
+    if matched:where+=' AND id IN ('+','.join(['%s']*len(matched))+')';args=args+matched
+    else:where+=' AND 1=0'
    page_offset=pagination(query)
    page_size=int(query.get('page_size','50'));require(page_size in [10,25,50],400,'Tamanho de página inválido.')
    limit=8 if query.get('suggest')=='1' else page_size
@@ -467,7 +479,7 @@ class handler(BaseHTTPRequestHandler):
    if sets:c.execute('UPDATE records SET '+','.join(sets)+' WHERE id=%s AND base=%s AND kind=%s',args+[ident,base,kind])
    operation=None
    if 'operation' in body:
-    merged=dict(existing_op);merged.update(body['operation']);operation=self.validate_operation(c,base,company_id,merged)
+    merged=dict(existing_op);merged.update(body['operation']);operation=self.validate_operation(c,base,company_id,merged,kind)
   else:
    title=clean(body.get('title',''));require(title,400,'Informe o título.');status=clean(body.get('status','Aberto'),40);content=clean(body.get('body',''),20000);due=clean(body.get('due_date',''),32)
    if due:due=iso_date(due)
@@ -479,7 +491,7 @@ class handler(BaseHTTPRequestHandler):
    require(status in RECORD_STATUSES,400,'Selecione uma situação válida.')
    ident=str(uuid.uuid4());c.execute('INSERT INTO records(id,base,kind,company_id,title,status,body,due_date,amount,created_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)',(ident,base,kind,company_id,title,status,content,due,amount,user['id']))
    operation=body.get('operation')
-   if operation is not None:operation=self.validate_operation(c,base,company_id,operation)
+   if operation is not None:operation=self.validate_operation(c,base,company_id,operation,kind)
   if operation is not None:
    c.execute('INSERT INTO record_operations(record_id,base,payload,assignee_id,contact_method,activity_date,stage,temperature,decision_date) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE payload=VALUES(payload),assignee_id=VALUES(assignee_id),contact_method=VALUES(contact_method),activity_date=VALUES(activity_date),stage=VALUES(stage),temperature=VALUES(temperature),decision_date=VALUES(decision_date)',(ident,base,pack(operation),operation.get('assignee_id',''),operation.get('contact_method',''),operation.get('activity_date') or None,operation.get('stage',''),operation.get('temperature',''),operation.get('decision_date') or None))
   self.audit(c,user,'save_'+kind,ident);c.connection.commit();return self.send(200,{'ok':True,'id':ident})
@@ -564,9 +576,12 @@ class handler(BaseHTTPRequestHandler):
   c.execute('SELECT id,name,role,bases FROM users WHERE active=TRUE ORDER BY name')
   return [{'id':r['id'],'name':r['name']} for r in c.fetchall() if r['role']=='admin' or base in parse_bases(r['bases'])]
 
- def validate_operation(self,c,base,company_id,value):
+ def validate_operation(self,c,base,company_id,value,kind=None):
   require(isinstance(value,dict),400,'Detalhes inválidos.')
-  result={k:clean(value.get(k,''),500 if k=='competitor' else 64) for k in ['assignee_id','contact_id','product_id','priority','stage','probability','quantity','unit_price','start_time','competitor','contact_method','activity_date','temperature','decision_date']}
+  result={k:clean(value.get(k,''),500 if k=='competitor' else 64) for k in ['assignee_id','contact_id','product_id','priority','stage','probability','quantity','unit_price','start_time','competitor','contact_method','activity_date','temperature','decision_date','canal']}
+  if kind=='support':
+   require(not result['canal'] or result['canal'] in support_channels(base),400,'Canal inválido para esta área de suporte.')
+  else:result['canal']=''
   require(not result['temperature'] or result['temperature'] in ['Fria','Ignorada','Morna','Quente'],400,'Temperatura inválida.')
   if result['decision_date']:result['decision_date']=iso_date(result['decision_date'])
   require(not result['contact_method'] or result['contact_method'] in ['WhatsApp','E-mail','Reunião online','Nenhum','Tel + E-mail','Telefonema','Visita'],400,'Tipo de contato inválido.')
