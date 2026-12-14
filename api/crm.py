@@ -311,6 +311,14 @@ class handler(BaseHTTPRequestHandler):
   if self.command=='PATCH':
    if iscompany:ident=canonical_company(c,base,ident)
    require(ident,400,'Informe o cadastro.');c.execute('SELECT * FROM '+table+' WHERE base=%s AND id=%s FOR UPDATE',(base,ident));existing=c.fetchone();require(existing,404,'Cadastro não encontrado.')
+   original=body.get('original') if isinstance(body.get('original'),dict) else {}
+   conflicts=[f for f in fields if f!='owner' and f in body and f in original and str(original[f] or '')!=str(existing.get(f) or '')]
+   if 'owner' in body and 'owner' in original:
+    if area in AREA_SOURCE and iscompany:
+     c.execute('SELECT owner_name FROM company_area WHERE area=%s AND source_base=%s AND company_id=%s FOR UPDATE',(area,base,ident));owner_row=c.fetchone();current_owner=owner_row['owner_name'] if owner_row else 'Não identificado na extração'
+    else:current_owner=existing.get('owner')
+    if str(original['owner'] or '')!=str(current_owner or ''):conflicts.append('owner')
+   require(not conflicts,409,'Conflito: '+', '.join(conflicts)+' foi alterado por outro usuário enquanto você editava. Recarregue a ficha antes de salvar.')
    writable=[f for f in fields if not (f=='owner' and area in AREA_SOURCE and iscompany)]
    sets=[f for f in writable if f in body];values=[clean(body[f],flimit(f)) for f in sets]
    if sets:c.execute('UPDATE '+table+' SET '+','.join(f+'=%s' for f in sets)+' WHERE base=%s AND id=%s',values+[base,ident])
@@ -377,6 +385,28 @@ class handler(BaseHTTPRequestHandler):
   ident=query.get('id','');c.connection.begin()
   if self.command=='PATCH':
    require(ident,400,'Informe o registro.');c.execute('SELECT * FROM records WHERE id=%s AND base=%s AND kind=%s FOR UPDATE',(ident,base,kind));existing=c.fetchone();require(existing,404,'Registro não encontrado.')
+   original=body.get('original') if isinstance(body.get('original'),dict) else {}
+   conflicts=[f for f in ('title','status','body','due_date') if f in body and f in original and str(original[f] or '')!=str(existing.get(f) or '')]
+   if 'amount' in body and 'amount' in original:
+    try:
+     if decimal.Decimal(str(original['amount'] or '0'))!=decimal.Decimal(str(existing.get('amount')) if existing.get('amount') is not None else '0'):conflicts.append('amount')
+    except decimal.InvalidOperation:conflicts.append('amount')
+   if 'company_id' in body and 'company_id' in original:
+    current_company=canonical_company(c,AREA_SOURCE.get(base,base),existing.get('company_id'))
+    if str(original['company_id'] or '')!=str(current_company or ''):conflicts.append('company_id')
+   existing_op={}
+   if 'operation' in body:
+    c.execute('SELECT payload FROM record_operations WHERE record_id=%s AND base=%s FOR UPDATE',(ident,base));old_operation=c.fetchone();existing_op=unpack(old_operation['payload']) if old_operation else {}
+    original_op=body.get('original_operation') if isinstance(body.get('original_operation'),dict) else {}
+    for k,ov in original_op.items():
+     if k not in body['operation']:continue
+     cv=existing_op.get(k)
+     if k in {'probability','quantity','unit_price'}:
+      try:
+       if decimal.Decimal(str(ov or '0'))!=decimal.Decimal(str(cv) if cv not in (None,'') else '0'):conflicts.append('operation.'+k)
+      except decimal.InvalidOperation:conflicts.append('operation.'+k)
+     elif str(ov or '')!=str(cv or ''):conflicts.append('operation.'+k)
+   require(not conflicts,409,'Conflito: '+', '.join(conflicts)+' foi alterado por outro usuário enquanto você editava. Recarregue antes de salvar.')
    sets=[];args=[]
    if 'title' in body:
     title=clean(body['title'],500);require(title,400,'Informe o título.');sets.append('title=%s');args.append(title)
@@ -399,8 +429,7 @@ class handler(BaseHTTPRequestHandler):
    if sets:c.execute('UPDATE records SET '+','.join(sets)+' WHERE id=%s AND base=%s AND kind=%s',args+[ident,base,kind])
    operation=None
    if 'operation' in body:
-    c.execute('SELECT payload FROM record_operations WHERE record_id=%s AND base=%s',(ident,base));old_operation=c.fetchone();merged=unpack(old_operation['payload']) if old_operation else {}
-    merged.update(body['operation']);operation=self.validate_operation(c,base,company_id,merged)
+    merged=dict(existing_op);merged.update(body['operation']);operation=self.validate_operation(c,base,company_id,merged)
   else:
    title=clean(body.get('title',''));require(title,400,'Informe o título.');status=clean(body.get('status','Aberto'),40);content=clean(body.get('body',''),20000);due=clean(body.get('due_date',''),32)
    if due:due=iso_date(due)
