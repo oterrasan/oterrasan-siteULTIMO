@@ -1,5 +1,5 @@
 import base64
-import os,json,ssl,gzip,hashlib,hmac,secrets,uuid,datetime,decimal
+import os,json,ssl,gzip,hashlib,hmac,secrets,uuid,datetime,decimal,time
 from http.server import BaseHTTPRequestHandler
 from http.cookies import SimpleCookie
 from urllib.parse import urlparse,parse_qs
@@ -22,8 +22,18 @@ def verify_password(password,encoded):
   algo,n,salt,digest=encoded.split('$')
   return algo=='pbkdf2' and hmac.compare_digest(hashlib.pbkdf2_hmac('sha256',password.encode(),bytes.fromhex(salt),int(n)).hex(),digest)
  except (ValueError,TypeError):return False
+CONN_RETRY_ERRNOS={2002,2003,2006,2013}
+def _dial(connect_timeout):
+ return pymysql.connect(host=os.environ['CRM_DB_HOST'],port=int(os.environ.get('CRM_DB_PORT','4000')),user=os.environ['CRM_DB_USER'],password=os.environ['CRM_DB_PASSWORD'],database='jarvis',ssl=ssl.create_default_context(),connect_timeout=connect_timeout,read_timeout=20,write_timeout=20,autocommit=True,charset='utf8mb4',cursorclass=pymysql.cursors.DictCursor)
 def connect():
- return pymysql.connect(host=os.environ['CRM_DB_HOST'],port=int(os.environ.get('CRM_DB_PORT','4000')),user=os.environ['CRM_DB_USER'],password=os.environ['CRM_DB_PASSWORD'],database='jarvis',ssl=ssl.create_default_context(),connect_timeout=15,read_timeout=20,write_timeout=20,autocommit=True,charset='utf8mb4',cursorclass=pymysql.cursors.DictCursor)
+ try:
+  return _dial(15)
+ except (OSError,pymysql.err.OperationalError) as e:
+  errno=e.args[0] if isinstance(e,pymysql.err.OperationalError) and getattr(e,'args',None) else None
+  if isinstance(e,pymysql.err.OperationalError) and errno not in CONN_RETRY_ERRNOS:raise
+  print('CRM conexao inicial:',type(e).__name__,errno,'- nova tentativa unica',flush=True)
+  time.sleep(0.5)
+  return _dial(8)
 def unpack(data):return json.loads(gzip.decompress(data))
 def pack(data):return gzip.compress(json.dumps(data,ensure_ascii=False,separators=(',',':')).encode(),mtime=0)
 def json_value(v):
