@@ -226,6 +226,7 @@ class handler(BaseHTTPRequestHandler):
     if action=='document_duplicates':return self.document_duplicates(c,user,base,query)
     if action=='groups':return self.groups(c,user,base,query,body)
     if action=='productivity':return self.productivity(c,user,base,query)
+    if action=='tickets_by_owner':return self.tickets_by_owner(c,user,base,query)
     if action=='pipeline':
      require(self.command=='GET',405,'Método inválido.')
      where,args=record_filter(base,query,'proposals')
@@ -715,6 +716,13 @@ class handler(BaseHTTPRequestHandler):
   c.execute("SELECT u.name,r.status,COUNT(*) total,SUM(r.amount) amount FROM records r JOIN record_operations o ON o.record_id=r.id AND o.base=r.base LEFT JOIN users u ON u.id="+owner+" WHERE r.base=%s AND r.kind='proposals' AND r.updated_at>=%s AND r.updated_at<%s"+owner_clause+" GROUP BY u.name,r.status ORDER BY u.name,r.status",[base,start,until]+owner_args);proposals=c.fetchall()
   c.execute("SELECT COALESCE(o.activity_date,DATE(r.updated_at)) day,u.name,o.contact_method,COUNT(*) total,COUNT(DISTINCT r.company_id) companies FROM records r JOIN record_operations o ON o.record_id=r.id AND o.base=r.base LEFT JOIN users u ON u.id="+owner+" WHERE r.base=%s AND r.kind='notes' AND COALESCE(o.activity_date,DATE(r.updated_at))>=%s AND COALESCE(o.activity_date,DATE(r.updated_at))<=%s"+owner_clause+" GROUP BY day,u.name,o.contact_method ORDER BY day,u.name,o.contact_method",[base,start,end]+owner_args);contacts=c.fetchall()
   return self.send(200,{'items':actions,'proposals':proposals,'contacts':contacts,'from':start,'to':end,'group_id':group_id if members is not None else ''})
+
+ def tickets_by_owner(self,c,user,base,query):
+  require(self.command=='GET',405,'Método inválido.')
+  require(user['role']=='admin',403,'Apenas master.')
+  owner="COALESCE(NULLIF(o.assignee_id,''),r.created_by)"
+  c.execute("SELECT COALESCE(u.name,'Não definido') name,r.status,COUNT(*) total FROM records r JOIN record_operations o ON o.record_id=r.id AND o.base=r.base LEFT JOIN users u ON u.id="+owner+" WHERE r.base=%s AND r.kind='tickets' GROUP BY u.name,r.status ORDER BY u.name,r.status",(base,))
+  return self.send(200,{'items':c.fetchall()})
 
  def merge_companies(self,c,user,area,query,body):
   require(user['role']=='admin',403,'Somente o master pode mesclar empresas.')
