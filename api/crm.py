@@ -289,8 +289,11 @@ class handler(BaseHTTPRequestHandler):
    if query.get('suggest')!='1':
     c.execute('SELECT COUNT(*) total FROM '+table+' WHERE '+where,args);meta=page_window(query,c.fetchone()['total'],limit);offset=meta['offset']
    select_fields='id,'+','.join(fields)+(',payload' if not iscompany else '')
-   c.execute('SELECT '+select_fields+' FROM '+table+' WHERE '+where+" ORDER BY (TRIM(COALESCE(name,''))=''),name,id LIMIT %s OFFSET %s",tuple(args+[limit+1,offset]));rows=c.fetchall()
-   if not iscompany:
+   if iscompany:
+    c.execute('SELECT '+select_fields+' FROM '+table+' WHERE '+where+" ORDER BY (TRIM(COALESCE(name,''))=''),name,id LIMIT %s OFFSET %s",tuple(args+[limit+1,offset]));rows=c.fetchall()
+   else:
+    primary_company=("SELECT l.contact_id pcid,MIN(p.name) pcname FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN companies p ON p.base=l.base AND p.id=COALESCE(a.target_id,l.company_id) WHERE l.base=%s GROUP BY l.contact_id")
+    c.execute('SELECT '+select_fields+' FROM '+table+' LEFT JOIN ('+primary_company+') pc ON pc.pcid='+table+'.id WHERE '+where+" ORDER BY (pc.pcname IS NULL),pc.pcname,(TRIM(COALESCE(name,''))=''),name,id LIMIT %s OFFSET %s",tuple([base]+args+[limit+1,offset]));rows=c.fetchall()
     for row in rows:row['phone2']=unpack(row.pop('payload')).get('telefone_2','')
    if area in AREA_SOURCE and iscompany and rows:
     c.execute('SELECT company_id,owner_name,source_kind,snapshot_at FROM company_area WHERE area=%s AND source_base=%s AND company_id IN ('+','.join(['%s']*len(rows))+')',(area,base,*[r['id'] for r in rows]));owners={r['company_id']:r for r in c.fetchall()}
