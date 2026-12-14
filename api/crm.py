@@ -23,10 +23,16 @@ def verify_password(password,encoded):
   return algo=='pbkdf2' and hmac.compare_digest(hashlib.pbkdf2_hmac('sha256',password.encode(),bytes.fromhex(salt),int(n)).hex(),digest)
  except (ValueError,TypeError):return False
 def valid_linkedin_url(value):
- try:u=urlparse(str(value or '').strip())
+ raw=str(value or '')
+ if not raw.strip() or '\\' in raw or any(ord(ch)<0x20 or ord(ch)==0x7f for ch in raw):return ''
+ raw=raw.strip()
+ try:
+  u=urlparse(raw)
+  if u.scheme!='https' or '@' in u.netloc:return ''
+  port,host=u.port,u.hostname
  except ValueError:return ''
- if u.scheme!='https' or not u.netloc:return ''
- host=u.netloc.split('@')[-1].split(':')[0].lower()
+ if port not in (None,443) or not host:return ''
+ host=host.lower()
  if host!='linkedin.com' and not host.endswith('.linkedin.com'):return ''
  return u.geturl()
 CONN_RETRY_ERRNOS={2002,2003,2006,2013}
@@ -269,12 +275,12 @@ class handler(BaseHTTPRequestHandler):
      members=company_members(c,base,ident)
      c.execute('SELECT DISTINCT p.id,p.name,p.role,p.phone,p.email,p.payload FROM company_contacts l JOIN contacts p ON p.base=l.base AND p.id=l.contact_id WHERE l.base=%s AND l.company_id IN ('+','.join(['%s']*len(members))+') ORDER BY p.name',[base]+members);row['contacts']=c.fetchall()
      for contact in row['contacts']:
-      details=unpack(contact.pop('payload'))
-      contact['phone2']=details.get('telefone_2','')
-      contact['linkedin']=valid_linkedin_url(details.get('linkedin',''))
-      contact['contato_comercial']=str(details.get('contato_comercial') or '').strip()
-      contact['validacao']=str(details.get('validacao') or '').strip()
-      contact['validado_por']=str(details.get('validado_por') or '').strip()
+      contact_details=unpack(contact.pop('payload'))
+      contact['phone2']=contact_details.get('telefone_2','')
+      contact['linkedin']=valid_linkedin_url(contact_details.get('linkedin',''))
+      contact['contato_comercial']=str(contact_details.get('contato_comercial') or '').strip()
+      contact['validacao']=str(contact_details.get('validacao') or '').strip()
+      contact['validado_por']=str(contact_details.get('validado_por') or '').strip()
      c.execute('SELECT p.* FROM company_alias a JOIN companies p ON p.base=a.base AND p.id=a.source_id WHERE a.base=%s AND a.target_id=%s ORDER BY p.name',(base,ident));row['merged_companies']=c.fetchall()
      for merged in row['merged_companies']:
       merged['details']=unpack(merged.pop('payload'));merged['details'].pop('raw',None)
