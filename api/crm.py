@@ -250,7 +250,8 @@ class handler(BaseHTTPRequestHandler):
     c.execute('SELECT * FROM '+table+' WHERE base=%s AND id=%s',(base,ident));row=c.fetchone();require(row,404,'Cadastro não encontrado.');row['details']=unpack(row.pop('payload'))
     if iscompany:
      members=company_members(c,base,ident)
-     c.execute('SELECT DISTINCT p.id,p.name,p.role,p.phone,p.email FROM company_contacts l JOIN contacts p ON p.base=l.base AND p.id=l.contact_id WHERE l.base=%s AND l.company_id IN ('+','.join(['%s']*len(members))+') ORDER BY p.name',[base]+members);row['contacts']=c.fetchall()
+     c.execute('SELECT DISTINCT p.id,p.name,p.role,p.phone,p.email,p.payload FROM company_contacts l JOIN contacts p ON p.base=l.base AND p.id=l.contact_id WHERE l.base=%s AND l.company_id IN ('+','.join(['%s']*len(members))+') ORDER BY p.name',[base]+members);row['contacts']=c.fetchall()
+     for contact in row['contacts']:contact['phone2']=unpack(contact.pop('payload')).get('telefone_2','')
      c.execute('SELECT p.* FROM company_alias a JOIN companies p ON p.base=a.base AND p.id=a.source_id WHERE a.base=%s AND a.target_id=%s ORDER BY p.name',(base,ident));row['merged_companies']=c.fetchall()
      for merged in row['merged_companies']:
       merged['details']=unpack(merged.pop('payload'));merged['details'].pop('raw',None)
@@ -287,7 +288,10 @@ class handler(BaseHTTPRequestHandler):
    meta={}
    if query.get('suggest')!='1':
     c.execute('SELECT COUNT(*) total FROM '+table+' WHERE '+where,args);meta=page_window(query,c.fetchone()['total'],limit);offset=meta['offset']
-   c.execute('SELECT id,'+','.join(fields)+' FROM '+table+' WHERE '+where+" ORDER BY (TRIM(COALESCE(name,''))=''),name,id LIMIT %s OFFSET %s",tuple(args+[limit+1,offset]));rows=c.fetchall()
+   select_fields='id,'+','.join(fields)+(',payload' if not iscompany else '')
+   c.execute('SELECT '+select_fields+' FROM '+table+' WHERE '+where+" ORDER BY (TRIM(COALESCE(name,''))=''),name,id LIMIT %s OFFSET %s",tuple(args+[limit+1,offset]));rows=c.fetchall()
+   if not iscompany:
+    for row in rows:row['phone2']=unpack(row.pop('payload')).get('telefone_2','')
    if area in AREA_SOURCE and iscompany and rows:
     c.execute('SELECT company_id,owner_name,source_kind,snapshot_at FROM company_area WHERE area=%s AND source_base=%s AND company_id IN ('+','.join(['%s']*len(rows))+')',(area,base,*[r['id'] for r in rows]));owners={r['company_id']:r for r in c.fetchall()}
     for row in rows:
