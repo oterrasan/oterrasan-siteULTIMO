@@ -80,6 +80,10 @@ def iso_date(value):
  require(parsed.isoformat()==value,400,'Informe a data no formato ano-mês-dia.')
  return value
 
+def date_sub_clamped(iso,days):
+ try:return (datetime.date.fromisoformat(iso)-datetime.timedelta(days=days)).isoformat()
+ except OverflowError:return datetime.date.min.isoformat()
+
 def valid_cnpj(doc):
  if not doc or len(doc)!=14 or not doc.isascii() or not doc.isdigit() or doc==doc[0]*14:return False
  def digit(nums,weights):
@@ -233,7 +237,7 @@ class handler(BaseHTTPRequestHandler):
      c.execute('SELECT kind,status,COUNT(*) AS total FROM records WHERE base=%s GROUP BY kind,status',(base,));counts=c.fetchall()
      today=iso_date(query.get('today') or datetime.date.today().isoformat())
      before=(datetime.date.fromisoformat(today)-datetime.timedelta(days=1)).isoformat() if today>'0001-01-01' else None
-     since=(datetime.date.fromisoformat(today)-datetime.timedelta(days=30)).isoformat() if today>'0001-01-01' else None
+     since=date_sub_clamped(today,30) if today>'0001-01-01' else None
      reminders={}
      for label,dates in [('today',{'from':today,'to':today}),('late',{'from':since,'to':before})]:
       where,args=record_filter(base,{'assignee_id':user['id'],'date_field':'due_date','only_open':'1',**dates},'tasks')
