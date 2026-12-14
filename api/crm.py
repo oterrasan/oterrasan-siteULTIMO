@@ -298,6 +298,7 @@ class handler(BaseHTTPRequestHandler):
       merged['details']=unpack(merged.pop('payload'));merged['details'].pop('raw',None)
     else:
      c.execute('SELECT DISTINCT p.id,p.name,p.city,p.state FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN companies p ON p.base=l.base AND p.id=COALESCE(a.target_id,l.company_id) WHERE l.base=%s AND l.contact_id=%s',(base,ident));row['companies']=c.fetchall()
+     row['phone2']=row['details'].get('telefone_2','')
     if area in AREA_SOURCE and iscompany:
      c.execute('SELECT owner_name,source_kind,snapshot_at FROM company_area WHERE area=%s AND source_base=%s AND company_id=%s',(area,base,ident));assignment=c.fetchone()
      row['owner']=assignment['owner_name'] if assignment else 'Não identificado na extração'
@@ -372,6 +373,9 @@ class handler(BaseHTTPRequestHandler):
    require(ident,400,'Informe o cadastro.');c.execute('SELECT * FROM '+table+' WHERE base=%s AND id=%s FOR UPDATE',(base,ident));existing=c.fetchone();require(existing,404,'Cadastro não encontrado.')
    original=body.get('original') if isinstance(body.get('original'),dict) else {}
    conflicts=[f for f in fields if f!='owner' and f in body and f in original and str(original[f] or '')!=str(existing.get(f) or '')]
+   if not iscompany and 'phone2' in body and 'phone2' in original:
+    existing_payload=unpack(existing['payload']) if existing.get('payload') else {}
+    if str(original['phone2'] or '')!=str(existing_payload.get('telefone_2') or ''):conflicts.append('phone2')
    if 'owner' in body and 'owner' in original:
     if area in AREA_SOURCE and iscompany:
      c.execute('SELECT owner_name FROM company_area WHERE area=%s AND source_base=%s AND company_id=%s FOR UPDATE',(area,base,ident));owner_row=c.fetchone();current_owner=owner_row['owner_name'] if owner_row else 'Não identificado na extração'
@@ -381,6 +385,10 @@ class handler(BaseHTTPRequestHandler):
    writable=[f for f in fields if not (f=='owner' and area in AREA_SOURCE and iscompany)]
    sets=[f for f in writable if f in body];values=[clean(body[f],flimit(f)) for f in sets]
    if sets:c.execute('UPDATE '+table+' SET '+','.join(f+'=%s' for f in sets)+' WHERE base=%s AND id=%s',values+[base,ident])
+   if not iscompany and 'phone2' in body:
+    current_payload=unpack(existing['payload']) if existing.get('payload') else {}
+    current_payload['telefone_2']=clean(body['phone2'],255)
+    c.execute('UPDATE '+table+' SET payload=%s WHERE base=%s AND id=%s',(pack(current_payload),base,ident))
    if area in AREA_SOURCE and iscompany and 'owner' in body:
     c.execute("INSERT INTO company_area(area,source_base,company_id,owner_name,source_kind,snapshot_at) VALUES(%s,%s,%s,%s,'manual',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE owner_name=VALUES(owner_name),source_kind='manual',snapshot_at=UTC_TIMESTAMP()",(area,base,ident,clean(body['owner'],255)))
   else:
@@ -390,7 +398,9 @@ class handler(BaseHTTPRequestHandler):
    company_id=None
    if not iscompany and body.get('company_id'):
     company_id=canonical_company(c,base,clean(body['company_id'],64));c.execute('SELECT id FROM companies WHERE base=%s AND id=%s',(base,company_id));require(c.fetchone(),400,'Empresa não encontrada.')
-   ident='new-'+str(uuid.uuid4());c.execute('INSERT INTO '+table+' (base,id,'+','.join(fields)+',payload) VALUES('+','.join(['%s']*(len(fields)+3))+')',(base,ident,*values.values(),pack({'created_in':'Jarvis'})))
+   initial_payload={'created_in':'Jarvis'}
+   if not iscompany and body.get('phone2'):initial_payload['telefone_2']=clean(body['phone2'],255)
+   ident='new-'+str(uuid.uuid4());c.execute('INSERT INTO '+table+' (base,id,'+','.join(fields)+',payload) VALUES('+','.join(['%s']*(len(fields)+3))+')',(base,ident,*values.values(),pack(initial_payload)))
    if company_id:
     c.execute('INSERT INTO company_contacts(base,company_id,contact_id) VALUES(%s,%s,%s)',(base,company_id,ident))
    if area in AREA_SOURCE and iscompany:
