@@ -203,7 +203,7 @@ function suggestionContext(input){
  if(input.id==='company-search')return {mode:'company-picker',action:'companies',kind:'companies',params:{}};
  if(input.name!=='q')return null;
  if(input.closest('#global-search')){const kind=$('#global-search [name=type]').value;return {mode:'open',kind,action:kind==='proposals'?'records':kind,params:kind==='proposals'?{kind}:{}};}
- if(input.closest('#filter')&&['companies','contacts'].includes(view))return {mode:'open',kind:view,action:view,params:{state:stateFilter,owner:ownerFilter}};
+ if(input.closest('#filter')&&['companies','contacts'].includes(view))return {mode:'open',kind:view,action:view,params:{state:stateFilter,owner:ownerFilter,unlinked:view==='contacts'&&unlinkedOnly?1:0}};
  if(input.closest('#record-filter'))return {mode:'open',kind:view,action:'records',params:{...recordFilters,kind:view}};
  if(input.closest('#contact-search'))return {mode:'contact-link',kind:'contacts',action:'contacts',company_id:current?.id,params:{}};
  return null;
