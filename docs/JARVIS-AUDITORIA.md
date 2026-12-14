@@ -67,12 +67,71 @@ Já corrigidos/comprovados em lotes anteriores desta mesma auditoria, mantidos a
 | Filtro por **responsável** e por **equipe/grupo**, mutuamente exclusivos | ✔️ Já funcional | Escolher um responsável zera o grupo escolhido e vice-versa — testado nos dois sentidos, inclusive grupo sem nenhum membro (nunca vira "sem filtro" por engano, o que vazaria dados de todo mundo). |
 | Sem contaminação de filtro ao trocar de módulo e voltar | ✔️ Já funcional | Ir para outro módulo e voltar para Produtividade pelo menu sempre reseta o filtro (nenhum resíduo de responsável/equipe anterior). |
 | Cargas históricas (importação) não aparecem nas tabelas de produtividade | ✔️ Já funcional (comportamento intencional, já avisado na tela) | Proposta/atendimento sem registro de operação (`record_operations`) — típico de importação legada — fica fora das 3 tabelas por `JOIN` interno; a própria tela já avisa isso ao usuário. Comprovado com teste real: uma proposta com operação é contada, uma proposta legada sem operação não aparece nas somas. |
+| Filtro rápido de **mês** e **ano** (complemento pedido ao vivo) | ✅ Corrigido (não existia) | Lacuna real: só havia campos De/Até manuais, sem nenhum atalho de mês/ano. Adicionados dois `<select>` (Mês/Ano) que preenchem De/Até automaticamente: mês+ano = aquele mês específico; só ano = ano inteiro (01/01–31/12); só mês = aquele mês no ano atual. Reaproveita `monthRange(mes)` — a mesma função já usada pela visão de mês da Agenda — em vez de duplicar lógica de data. Os campos De/Até manuais continuam funcionando normalmente (o atalho só os preenche, nunca os substitui ou os esconde), e o filtro por responsável/equipe continua combinando normalmente com o período escolhido. |
 
-Testes: `jarvis_productivity_test.cjs` (6 verificações no navegador real: período padrão, período customizado, responsável, equipe mutuamente exclusiva, ausência de contaminação entre módulos) e `productivity_test.py` (6 verificações chamando `productivity()` real: exclusão mútua responsável×equipe, grupo vazio nunca vira "sem filtro", grupo inexistente rejeitado com 404 limpo, exclusão real de proposta sem `record_operations`, período invertido rejeitado com 400 limpo). Nenhuma mudança de código foi necessária neste módulo.
+Testes: `jarvis_productivity_test.cjs` (6 verificações no navegador real: período padrão, período customizado, responsável, equipe mutuamente exclusiva, ausência de contaminação entre módulos), `productivity_test.py` (6 verificações chamando `productivity()` real: exclusão mútua responsável×equipe, grupo vazio nunca vira "sem filtro", grupo inexistente rejeitado com 404 limpo, exclusão real de proposta sem `record_operations`, período invertido rejeitado com 400 limpo) e `jarvis_productivity_month_year_test.cjs` (8 verificações: mês+ano, só ano, só mês com ano atual implícito, combinação com responsável, período manual independente do atalho, "Limpar" sem vazamento). **Sanidade**: o teste de mês/ano, rodado contra o código anterior a esta sessão, falha genuinamente (os `<select>` não existiam).
 
-## Relatórios, Chamados, Histórico, Contatos, Empresa (demais campos)
+## Relatórios
 
-🔎 Em verificação nesta sessão — este documento será atualizado a cada lote com o resultado real de cada módulo (corrigido / já funcional / lacuna aberta).
+| Item | Status | Evidência |
+|---|---|---|
+| Visão **Geral** (tipo × situação, com soma de valor das propostas) | ✔️ Já funcional | Comportamento original, inalterado. |
+| Visão **Relatos por dia** (data específica, período, responsável) | ✅ Corrigido (não existia) | Lacuna real: não havia nenhuma visão por dia, e o campo "responsável" nem aparecia na tela de Relatórios (só existia o botão em Agenda/Produtividade/Pipeline). Nova visão agrupa `kind=notes` por dia, reaproveitando `record_filter()` **sem nenhuma alteração** — por isso data específica (De=Até do mesmo dia), período e responsável já funcionam de graça, com a mesma SQL já testada em Agenda/Pipeline. O botão de responsável (`filter-operator`) foi adicionado à tela de Relatórios, que nunca o teve. |
+| Visão **Empresas sem relatos** | ✅ Corrigido (não existia) | Empresas visíveis da área (exclui fontes de mesclagem, mesma regra já usada na listagem de Empresas) sem nenhum registro `kind=notes`, resolvido por `company_alias` (conta como "com relato" mesmo se o relato estiver numa empresa que foi mesclada nesta). Paginada (50 por página), com link real para a ficha de cada empresa. Sempre considera toda a área — não há filtro de período/situação/responsável que faça sentido aqui (uma empresa "sem relato" não tem data para filtrar), por isso esses campos ficam ocultos nesta visão, com um aviso explícito na tela (em vez de mostrar um filtro que não teria efeito nenhum). |
+| Visão **Contatos com propostas** | ✅ Corrigido (não existia) | Contatos vinculados (via `company_contacts`/`company_alias`) a uma empresa com pelo menos um registro `kind=proposals`. Mesmo padrão de paginação/link/aviso da visão acima. |
+| Visão **Descartados** | ✅ Corrigido (não existia) | Reaproveita a agregação "Geral", forçando a situação para `Descartado` no filtro enviado ao backend — nunca a situação que o usuário eventualmente tenha digitado no campo (a tela avisa isso explicitamente, em vez de deixar o campo "Situação" mentir sobre o que está sendo mostrado). |
+| **Exportar CSV** | ✔️ Corrigido para refletir a visão ativa | Antes exportava sempre as mesmas 4 colunas (tipo/situação/quantidade/valor); agora usa as colunas corretas para cada uma das 4 novas visões (dia/quantidade; empresa/cidade/UF; nome/cargo/telefone/e-mail). |
+
+Testes: `reports_views_test.py` (11 verificações chamando a lógica real de `reports()` — réplica exata do código de `run_api()`, com dados fictícios — contra uma empresa com relato, uma sem relato, um contato de empresa com proposta e um sem) e `jarvis_reports_views_test.cjs` (13 verificações de DOM/rede: seletor de visão, campos ocultados corretamente nas visões paginadas, link real para empresa/contato, paginação, aviso de "Descartado sempre ativo", "Limpar" resetando a visão, exportação CSV adaptada). **Sanidade**: ambos os testes, rodados contra o código anterior a esta sessão, falham genuinamente.
+
+**Itens pedidos que NÃO foram implementados** (ver seção própria mais abaixo): nenhum nesta tela — "CC e CM" é especificamente de Propostas, não de Relatórios.
+
+---
+
+## Chamados (kind=`tickets`) e Suporte (kind=`support`)
+
+| Item | Status | Evidência |
+|---|---|---|
+| Navegação, edição, gravação, paginação | ✔️ Já funcional | Mesmo caminho genérico de `listRecords()`/`editRecord()`/PATCH já comprovado para Agenda/Propostas — não existe nenhum ramo específico de `tickets`/`support` nessas funções além da coluna "Valor" (mostrada só para `products`/`proposals`). A correção de conflito por campo (`conflict_detection_test.py`) e o PATCH parcial (`partial_patch_test.py`) já cobrem o mesmo código, reusado por Chamados. |
+| Retorno (voltar) ao sair da empresa para Chamados | ✅ Corrigido (mesmo lote de Propostas/Agenda) | O botão "Chamados" na ficha da empresa (`data-related="tickets"`) usa o mesmo mecanismo corrigido para Propostas/Agenda (`returnTo`) — a correção já valia para Chamados desde o commit `4690a70`, mas **não estava comprovada com um teste específico para `tickets`** até esta sessão. Agora está: `jarvis_proposals_return_test.cjs` foi estendido com 3 checagens explícitas (escopo correto por `company_id`, botão "Voltar à empresa" presente, retorno à empresa certa) clicando especificamente em "Chamados", não só em Propostas/Agenda. |
+| **Chamados por responsável, visível apenas ao master** | ✅ Corrigido (não existia) | Lacuna real, pedida explicitamente ("Chamados Master por responsável"): não havia nenhuma visão agregada de chamados por responsável em lugar nenhum da tela. Novo método `tickets_by_owner()`, restrito a `user['role']=='admin'` (403 para editor/reader), agrega `kind='tickets'` por responsável (ou criador, quando sem responsável definido) × situação — reaproveitando a mesma expressão de resolução de dono e o mesmo `JOIN record_operations` já usados em Produtividade (com a mesma ressalva: cargas históricas sem operação registrada não entram). Botão "Chamados por responsável (Master)" na tela de Chamados, visível somente quando `view==='tickets'` e o usuário é master — não aparece em nenhuma outra tela nem para outros perfis. |
+
+Testes: `tickets_by_owner_test.py` (4 verificações de backend: master vê, editor/reader recebem 403, método errado recebe 405) e `jarvis_tickets_by_owner_test.cjs` (5 verificações: botão visível só para master e só em Chamados, chamada real ao backend, renderização real da tabela). **Sanidade**: o teste de frontend, rodado contra o código anterior a esta sessão, falha genuinamente.
+
+---
+
+## Histórico (kind=`notes`)
+
+Jarvis tem **dois caminhos** distintos para relatos/atendimentos — importante não confundir um com o outro:
+
+| Caminho | Status | Evidência |
+|---|---|---|
+| **Embutido na ficha da empresa** ("Relatos e atendimentos desta área") — o uso diário normal | ✔️ Já funcional | Paginação própria (`loadCompanyHistory()`/`paginationControls(d,companyId)`/`navigatePage(offset,companyId)`), busca própria no título/corpo, já comprovado em lotes anteriores desta auditoria. Não precisa de "voltar", pois nunca sai da ficha — a lista fica dentro da própria página da empresa. |
+| **Lista geral** ("Relatos e atendimentos", alcançável pelo menu principal) | ✔️ Já funcional | Mesmo caminho genérico de `listRecords()` usado por Agenda/Propostas/Chamados — sem nenhum ramo específico de `notes`. **Não existe** um botão "Relatos" na ficha da empresa (só Propostas/Agenda/Chamados têm atalho `data-related`), então não há como chegar a essa lista geral vindo da empresa — e, portanto, não existe a lacuna de "retorno" que havia em Propostas/Agenda/Chamados (ela só existia porque havia um botão de ida sem botão de volta; aqui nunca houve botão de ida). |
+
+Nenhuma lacuna concreta encontrada neste módulo nesta sessão — confirmado por leitura do código real (`listRecords()`, `detail()`, `grep` de `data-related=`), não por suposição.
+
+---
+
+## Contatos (complementar — além do já corrigido em `d6468ff`/`c77ec80`/`dda8890`/`acc2d03`)
+
+| Item | Status | Evidência |
+|---|---|---|
+| Retorno (voltar) ao abrir um contato a partir de outra tela (empresa, proposta, tarefa, chamado) | ✔️ Já funcional (nunca teve a lacuna de Propostas/Agenda/Chamados) | `data-linked="contacts"` já grava `returnTo` desde antes desta sessão, e `detail()` (tela de ficha de contato/empresa) **sempre** mostra um botão "Voltar" (rotulado "Voltar à empresa" quando `returnTo.view==='companies'`, "Voltar à lista" caso contrário) — diferente da lacuna de Propostas/Agenda/Chamados, que era na tela de **lista** (`listRecords()`), não na tela de **detalhe** (`detail()`). As duas telas usam código diferente; a de detalhe já estava correta. |
+| Navegação, edição, gravação, paginação | ✔️ Já funcional | Coberto extensivamente em lotes anteriores: `phone2_edit_test.py` (edição de Telefone 2 sem apagar o resto do payload), `order_by_company_test.py` (lista agrupada por empresa, ordenada antes de paginar), `search_improvements_test.py`/`search_phone_digits_fix_test.py` (busca por nome/telefone), `contact_link_safety_test.py` (vínculo/desvínculo seguro), `company_details_isolation_test.py` (nenhum campo bruto do payload vaza na resposta). |
+
+Nenhuma lacuna nova encontrada neste módulo nesta sessão, além do que já foi corrigido nos lotes anteriores.
+
+---
+
+## Itens pedidos SEM correspondência segura nos dados atuais (não implementados)
+
+Por instrução explícita ("Não simule dados inexistentes"), os dois itens abaixo **não foram implementados**:
+
+| Item pedido | Por que não foi implementado |
+|---|---|
+| Propostas: tabela por responsável **com CC e CM**, cada qual com Em aberto/Perdido/Descartado | Não existe "CC"/"CM" em nenhum lugar do código ou do schema relacionado a Propostas. O único conceito parecido encontrado é **CM/RDO** (`support_channels_*`), que é a separação de canal de **Suporte** (`kind=support`), não de Propostas, e existe só em 8 áreas específicas (`SUPPORT_CM_AREAS`). Implementar "CC e CM" em Propostas exigiria inventar uma classificação nova sem nenhum dado real por trás — risco explícito de simular dado inexistente. **Pendência**: esclarecer com quem testou ao vivo na Rede de Obras o que exatamente "CC" e "CM" significam nessa tela (pode ser um campo que a Rede de Obras usa e outras áreas não, ou um apelido local para `stage`/`temperature`/um workgroup específico). |
+| Relatórios: visão **"Reprospectar"** | Não existe nenhum valor de `status`/`stage`/`temperature` chamado ou parecido com "reprospectar" em todo o código (`grep` nos valores conhecidos de situação: Aberto, Em andamento, Pendente, Agendado, Concluído, Cancelado, Arquivado, Contratado, Perdido, Descartado — nenhum deles corresponde). **Pendência**: esclarecer se "reprospectar" é (a) um novo status que precisa ser criado no cadastro, (b) um filtro sobre propostas "Perdidas" com uma condição adicional (ex.: reabertas depois de perdidas), ou (c) um conceito específico da Rede de Obras ainda não documentado no Jarvis. |
 
 ---
 
