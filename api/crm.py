@@ -88,6 +88,12 @@ def valid_cnpj(doc):
  d1=digit(doc[:12],[5,4,3,2,9,8,7,6,5,4,3,2])
  if d1!=doc[12]:return False
  return digit(doc[:12]+d1,[6,5,4,3,2,9,8,7,6,5,4,3,2])==doc[13]
+PHONE_SEARCH_CHARS=set('0123456789 ()-+.')
+def phone_digits(text):
+ text=(text or '').strip()
+ if not text or any(ch not in PHONE_SEARCH_CHARS for ch in text):return ''
+ digits=''.join(ch for ch in text if ch.isdigit())
+ return digits if len(digits)>=4 else ''
 
 def canonical_company(c,base,ident):
  if not ident:return ident
@@ -306,17 +312,21 @@ class handler(BaseHTTPRequestHandler):
    if iscompany:where+=' AND NOT EXISTS (SELECT 1 FROM company_alias ca WHERE ca.base=companies.base AND ca.source_id=companies.id)'
    if q:
     search_fields=['name','legal_name','document','email','phone'] if iscompany else ['name','email','phone']
-    for token in q.split(None,7):
-     pattern='%'+token.replace('!','!!').replace('%','!%').replace('_','!_')+'%'
-     digits=''.join(ch for ch in token if ch.isdigit())
-     predicate=' OR '.join(f+" LIKE %s ESCAPE '!'" for f in search_fields);args.extend([pattern]*len(search_fields))
-     if digits:
-      predicate+=" OR REGEXP_REPLACE(phone,'[^0-9]','') LIKE %s";args.append('%'+digits+'%')
-     if iscompany:
-      predicate+=" OR EXISTS (SELECT 1 FROM company_alias ca JOIN companies old ON old.base=ca.base AND old.id=ca.source_id WHERE ca.base=companies.base AND ca.target_id=companies.id AND ("+' OR '.join('old.'+f+" LIKE %s ESCAPE '!'" for f in search_fields)+'))';args.extend([pattern]*len(search_fields))
-     else:
-      predicate+=" OR EXISTS (SELECT 1 FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN companies p ON p.base=l.base AND p.id=COALESCE(a.target_id,l.company_id) WHERE l.base=contacts.base AND l.contact_id=contacts.id AND (p.name LIKE %s ESCAPE '!' OR p.legal_name LIKE %s ESCAPE '!'))";args.extend([pattern,pattern])
-     where+=' AND ('+predicate+')'
+    whole_phone=phone_digits(q) if ' ' in q else ''
+    if whole_phone:
+     where+=" AND REGEXP_REPLACE(phone,'[^0-9]','') LIKE %s";args.append('%'+whole_phone+'%')
+    else:
+     for token in q.split(None,7):
+      pattern='%'+token.replace('!','!!').replace('%','!%').replace('_','!_')+'%'
+      token_digits=phone_digits(token)
+      predicate=' OR '.join(f+" LIKE %s ESCAPE '!'" for f in search_fields);args.extend([pattern]*len(search_fields))
+      if token_digits:
+       predicate+=" OR REGEXP_REPLACE(phone,'[^0-9]','') LIKE %s";args.append('%'+token_digits+'%')
+      if iscompany:
+       predicate+=" OR EXISTS (SELECT 1 FROM company_alias ca JOIN companies old ON old.base=ca.base AND old.id=ca.source_id WHERE ca.base=companies.base AND ca.target_id=companies.id AND ("+' OR '.join('old.'+f+" LIKE %s ESCAPE '!'" for f in search_fields)+'))';args.extend([pattern]*len(search_fields))
+      else:
+       predicate+=" OR EXISTS (SELECT 1 FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN companies p ON p.base=l.base AND p.id=COALESCE(a.target_id,l.company_id) WHERE l.base=contacts.base AND l.contact_id=contacts.id AND (p.name LIKE %s ESCAPE '!' OR p.legal_name LIKE %s ESCAPE '!'))";args.extend([pattern,pattern])
+      where+=' AND ('+predicate+')'
    if iscompany and query.get('state'):where+=' AND state=%s';args.append(clean(query['state'],32))
    if iscompany and query.get('owner'):
     owner=clean(query['owner'],255)
