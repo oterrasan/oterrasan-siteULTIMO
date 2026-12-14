@@ -233,8 +233,9 @@ class handler(BaseHTTPRequestHandler):
      c.execute('SELECT kind,status,COUNT(*) AS total FROM records WHERE base=%s GROUP BY kind,status',(base,));counts=c.fetchall()
      today=iso_date(query.get('today') or datetime.date.today().isoformat())
      before=(datetime.date.fromisoformat(today)-datetime.timedelta(days=1)).isoformat() if today>'0001-01-01' else None
+     since=(datetime.date.fromisoformat(today)-datetime.timedelta(days=30)).isoformat() if today>'0001-01-01' else None
      reminders={}
-     for label,dates in [('today',{'from':today,'to':today}),('late',{'to':before})]:
+     for label,dates in [('today',{'from':today,'to':today}),('late',{'from':since,'to':before})]:
       where,args=record_filter(base,{'assignee_id':user['id'],'date_field':'due_date','only_open':'1',**dates},'tasks')
       c.execute('SELECT COUNT(*) n FROM records WHERE '+where,args);reminders[label]=c.fetchone()['n']
      return self.send(200,{'reminders':reminders,'imports':imports,'records':counts,'other_access':'Empresas e contatos compartilham o cadastro da sua origem. Responsáveis, produtos e atendimentos são separados por área. A migração está em andamento; responsável não identificado indica vínculo ainda não conferido.'})
