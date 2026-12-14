@@ -49,7 +49,16 @@ Já corrigidos/comprovados em lotes anteriores desta mesma auditoria, mantidos a
 
 ---
 
-## Propostas, Produtividade, Relatórios, Chamados, Histórico, Contatos, Empresa (demais campos)
+## Propostas (kind=`proposals`)
+
+| Item | Status | Evidência |
+|---|---|---|
+| Retorno (voltar) ao sair da empresa para Propostas | ✅ Corrigido | Lacuna real: a partir da ficha de uma empresa, os botões "Propostas"/"Agenda"/"Chamados" (`data-related`) levavam a uma lista filtrada por `company_id`, mas **sem nenhum botão de volta** — se a empresa não tivesse nenhuma proposta (lista vazia), o usuário ficava sem nenhum caminho de volta dentro do app (esta SPA usa `history.replaceState`, então o botão "Voltar" do navegador não funciona como navegação interna). Corrigido: `data-related` agora grava o mesmo `returnTo` já usado entre empresa↔contato, e a lista de registros passa a mostrar "Voltar à empresa" quando há um `returnTo` ativo — reaproveitando a lógica de `data-action="back"` já existente, sem lógica nova de navegação. **Correção aplicada de uma vez para Propostas, Agenda e Chamados**, pois os três saem do mesmo botão/handler. Testes: `jarvis_proposals_return_test.cjs` — confirmado que (a) navegação simples pelo menu nunca mostra o botão por engano, (b) a lista some corretamente filtrada por `company_id`, (c) o botão aparece mesmo com a lista vazia e leva de volta à empresa certa, (d) o mesmo vale para Agenda. **Sanidade**: o mesmo teste, rodado contra o código anterior à correção, falha exatamente no ponto esperado (timeout esperando o botão que não existia) — confirma que a lacuna era real, não suposição. |
+| Edição/gravação de uma proposta (`stage`/`temperature`/`probability`/`valor`/produto) | ✔️ Já funcional | Caminho genérico de `editRecord()`/`form()`, com detecção de conflito por campo (inclusive numéricos via `Decimal`, já coberto por `conflict_detection_test.py` de lotes anteriores). Produto/responsável/contato carregados via `loadOperationOptions()`/`loadContactOptions()`, pré-selecionando o valor atual ao editar. |
+| Paginação | ✔️ Já funcional | Mesmo mecanismo genérico (`navigatePage()`) já comprovado para Agenda/Contatos — só reatribui `offset`, nunca reseta filtro. |
+| Drill-down do Funil comercial (Pipeline → Propostas por classificação) | ✔️ Já funcional | `data-pipeline-row` monta `recordFilters` (status/stage/temperatura) e troca `view='proposals'`; ao navegar pelo menu para Propostas depois, o filtro é corretamente descartado (`data-view` sempre zera `recordFilters`). |
+
+## Produtividade, Relatórios, Chamados, Histórico, Contatos, Empresa (demais campos)
 
 🔎 Em verificação nesta sessão — este documento será atualizado a cada lote com o resultado real de cada módulo (corrigido / já funcional / lacuna aberta).
 
