@@ -58,7 +58,19 @@ Já corrigidos/comprovados em lotes anteriores desta mesma auditoria, mantidos a
 | Paginação | ✔️ Já funcional | Mesmo mecanismo genérico (`navigatePage()`) já comprovado para Agenda/Contatos — só reatribui `offset`, nunca reseta filtro. |
 | Drill-down do Funil comercial (Pipeline → Propostas por classificação) | ✔️ Já funcional | `data-pipeline-row` monta `recordFilters` (status/stage/temperatura) e troca `view='proposals'`; ao navegar pelo menu para Propostas depois, o filtro é corretamente descartado (`data-view` sempre zera `recordFilters`). |
 
-## Produtividade, Relatórios, Chamados, Histórico, Contatos, Empresa (demais campos)
+## Produtividade
+
+| Item | Status | Evidência |
+|---|---|---|
+| Acesso direto pelo menu | ✔️ Já funcional | Sem botão "relacionado" vindo da empresa (não existe esse caminho para Produtividade) — sempre alcançável pelo menu, nunca precisa de "voltar". |
+| **Definir período** (De/Até) | ✔️ Já funcional | Backend calcula um período padrão (1º dia do mês até hoje) quando não informado; período customizado é enviado exatamente como digitado. |
+| Filtro por **responsável** e por **equipe/grupo**, mutuamente exclusivos | ✔️ Já funcional | Escolher um responsável zera o grupo escolhido e vice-versa — testado nos dois sentidos, inclusive grupo sem nenhum membro (nunca vira "sem filtro" por engano, o que vazaria dados de todo mundo). |
+| Sem contaminação de filtro ao trocar de módulo e voltar | ✔️ Já funcional | Ir para outro módulo e voltar para Produtividade pelo menu sempre reseta o filtro (nenhum resíduo de responsável/equipe anterior). |
+| Cargas históricas (importação) não aparecem nas tabelas de produtividade | ✔️ Já funcional (comportamento intencional, já avisado na tela) | Proposta/atendimento sem registro de operação (`record_operations`) — típico de importação legada — fica fora das 3 tabelas por `JOIN` interno; a própria tela já avisa isso ao usuário. Comprovado com teste real: uma proposta com operação é contada, uma proposta legada sem operação não aparece nas somas. |
+
+Testes: `jarvis_productivity_test.cjs` (6 verificações no navegador real: período padrão, período customizado, responsável, equipe mutuamente exclusiva, ausência de contaminação entre módulos) e `productivity_test.py` (6 verificações chamando `productivity()` real: exclusão mútua responsável×equipe, grupo vazio nunca vira "sem filtro", grupo inexistente rejeitado com 404 limpo, exclusão real de proposta sem `record_operations`, período invertido rejeitado com 400 limpo). Nenhuma mudança de código foi necessária neste módulo.
+
+## Relatórios, Chamados, Histórico, Contatos, Empresa (demais campos)
 
 🔎 Em verificação nesta sessão — este documento será atualizado a cada lote com o resultado real de cada módulo (corrigido / já funcional / lacuna aberta).
 
