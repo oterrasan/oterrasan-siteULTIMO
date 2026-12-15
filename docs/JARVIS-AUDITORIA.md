@@ -3,6 +3,11 @@
 > Documento de trabalho, atualizado a cada lote de commits nesta auditoria.
 > Branch: `claude/jarvis-estabilidade`. Sem dados privados — todo exemplo abaixo
 > usa dados fictícios (nomes/telefones/e-mails de teste).
+>
+> Para uma visão geral de retomada (objetivo, linha do tempo completa de commits,
+> arquitetura, limitações e próximos passos em ordem), ver
+> `docs/JARVIS-CONTINUIDADE.md`. Este arquivo (`JARVIS-AUDITORIA.md`) continua sendo
+> a fonte de evidência item a item, módulo a módulo.
 
 Legenda de status:
 - ✅ **Corrigido** — lacuna real comprovada e corrigida nesta auditoria, com teste.
@@ -143,3 +148,45 @@ Por instrução explícita ("Não simule dados inexistentes"), os dois itens aba
 - Nenhuma correção é aplicada sem antes comprovar a lacuna com um teste que falha no código anterior e passa depois da correção (ou, quando o comportamento já está correto, um teste que comprova isso e permanece como regressão).
 - Dados fictícios em todos os testes (nomes como "Maria Souza"/"Alfa Ltda", e-mails `@a.com`, telefones de exemplo). Nenhum dado real de produção foi acessado nesta auditoria.
 - Não há acesso a produção/credenciais nesta sessão; toda verificação é local (código real + dados sintéticos).
+
+---
+
+## Repasse e evidência de publicação (commit `34abf45`)
+
+Documentado em 14–15/12/2026, ao fechar este lote de auditoria. Detalhe completo
+(linha do tempo, arquitetura, próximos passos em ordem) está em
+`docs/JARVIS-CONTINUIDADE.md`; esta seção registra só o repasse e a evidência de
+publicação, para manter este arquivo como histórico contínuo de evidência.
+
+**Divisão de responsabilidade a partir daqui:** quem implementa e documenta as
+correções (nesta frente) não tem e nunca teve acesso a produção, banco de dados,
+credenciais nem ao sistema de referência real — todo teste aqui citado roda local,
+contra dados fictícios. A comparação com o sistema de referência, a revisão final, o
+teste contra o ambiente publicado e a publicação em si ficam com a outra frente
+("Codex").
+
+**Evidência relatada por essa outra frente, para o commit `34abf45` já publicado:**
+aplicação respondendo (HTTP 200) e, confirmados funcionando no ambiente publicado: a
+paginação da lista de Contatos (inclusive páginas bem adiante da lista e a última
+página, não só a primeira), os vínculos aparecendo corretamente na listagem, o salto
+direto para dentro do histórico de uma empresa, as quatro visões novas de Relatórios,
+a nova visão de Chamados por responsável, e a tela de Produtividade.
+
+**Lacunas que seguem em aberto após essa verificação** (consistentes com a seção
+"Itens pedidos SEM correspondência segura nos dados atuais" acima, mais os itens que
+dependem de acesso que só a outra frente tem):
+
+- Comparação visual completa com o sistema de referência (tela a tela) — ainda não
+  concluída integralmente.
+- Reconciliação integral de identificadores entre os dois acessos — ainda não
+  concluída integralmente.
+- Regra "CC e CM" em Propostas — sem correspondência nos dados atuais (ver seção
+  acima); segue pendente de esclarecimento.
+- Visão "Reprospectar" — sem correspondência nos dados atuais (ver seção acima);
+  segue pendente de esclarecimento.
+- Integrações externas (incluindo WhatsApp) e histórico completo de propostas —
+  adiados, fora do escopo deste lote.
+
+Nenhum dos itens acima foi implementado por suposição ou com dado simulado — todos
+ficam como pendência explícita, pela mesma instrução que já rege todo este
+documento ("não simule dados inexistentes").
