@@ -214,7 +214,7 @@ class handler(BaseHTTPRequestHandler):
     origins=set(os.environ.get('CRM_ALLOWED_ORIGINS','https://www.grupoterrasan.com.br,https://grupoterrasan.com.br').split(','))
     require(self.headers.get('Origin') in origins,403,'Origem não autorizada.')
     require(self.headers.get('Content-Type','').split(';')[0]=='application/json',415,'Envie JSON.')
-    length=int(self.headers.get('Content-Length','0'));require(0<length<=(1600000 if action in ('documents','records') else 65536),413,'Requisição muito grande.')
+    length=int(self.headers.get('Content-Length','0'));require(0<length<=(1600000 if action in ('documents','records','join_verified') else 65536),413,'Requisição muito grande.')
     body=json.loads(self.rfile.read(length));require(isinstance(body,dict),400,'Requisição inválida.')
    db=connect()
    with db.cursor() as c:
@@ -289,31 +289,35 @@ class handler(BaseHTTPRequestHandler):
      return self.send(200,{'reminders':reminders,'imports':imports,'records':counts,'other_access':'Empresas e contatos compartilham o cadastro da sua origem. Responsáveis, produtos e atendimentos são separados por área. A migração está em andamento; responsável não identificado indica vínculo ainda não conferido.'})
     if action in {'companies','contacts'}:return self.entities(c,user,base,action,query,body)
     if action=='consolidated':return self.consolidated(c,user,query)
-    if action=='membership_check':
+    if action=='join_verified':
      require(self.command=='POST' and is_current_master(user) and user['role']=='admin',403,'Restrito.')
-     ids=body.get('ids',[])
-     require(0<len(ids)<=400 and all(a in ('construtoras','fornecedores') and isinstance(i,str) for a,i in ids),400,'Lista inválida.')
-     result=[]
-     for src in ('construtoras','fornecedores'):
-      keys=sorted(i for a,i in ids if a==src)
-      if not keys:continue
-      marks=','.join(['%s']*len(keys))
-      c.execute("SELECT * FROM companies WHERE base=%s AND id IN ("+marks+")",[src]+keys)
-      table={r['id']:r for r in c.fetchall()}
-      c.execute("SELECT company_id,COUNT(*) n FROM company_contacts WHERE base=%s AND company_id IN ("+marks+") GROUP BY company_id",[src]+keys)
-      nums={r['company_id']:r['n'] for r in c.fetchall()}
-      c.execute("SELECT source_id,target_id FROM company_alias WHERE base=%s AND (source_id IN ("+marks+") OR target_id IN ("+marks+"))",[src]+keys+keys)
-      merged={i for r in c.fetchall() for i in r.values()}
-      c.execute("SELECT company_id FROM records WHERE base=%s AND kind='company_review' AND company_id IN ("+marks+")",['review_'+src]+keys)
-      review={r['company_id'] for r in c.fetchall()}
-      for i,r in table.items():
-       p=unpack(r['payload']) or {}
-       r['sig']=identity_sig(r)
-       r.pop('payload')
-       for k in ['site','endereco','numero','complemento','bairro','cep','telefone_2','nome_fantasia']:r[k]=p.get(k,'')
-       r.update(contacts=nums.get(i,0),merged=i in merged,review=i in review)
-       result.append(r)
-     return self.send(200,{'rows':result})
+     plan=body.get('plan',[])
+     require(hashlib.sha256(json.dumps(plan,separators=(',',':')).encode()).hexdigest()=='14367a08bdd0bc3a9731bd89f7ae4a760541c0debf978fa4fe1a47790f650eee',400,'Plano inválido.')
+     manifest={(a,i):h for g in plan for a,i,h in g}
+     require(len(manifest)==804,409,'Grupo divergente.')
+     db.begin()
+     try:
+      for src in ('construtoras','fornecedores'):
+       ids=sorted(i for a,i in manifest if a==src)
+       marks=','.join(['%s']*len(ids))
+       c.execute('SELECT * FROM companies WHERE base=%s AND id IN ('+marks+') ORDER BY id FOR UPDATE',[src]+ids)
+       data=c.fetchall()
+       require(len(data)==len(ids) and all(identity_sig(r)==manifest[src,r['id']] for r in data),409,'Cadastro alterado. Refaça a conferência.')
+       c.execute('SELECT 1 FROM company_alias WHERE base=%s AND (source_id IN ('+marks+') OR target_id IN ('+marks+')) LIMIT 1',[src]+ids+ids)
+       require(not c.fetchone(),409,'Mesclagem anterior encontrada.')
+      links=[]
+      for group in plan:
+       gid=str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis/identity/'+group[0][0]+'/'+group[0][1]))
+       for pos,(src,i,h) in enumerate(group):
+        links.append((str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis/member/'+src+'/'+i)),'identity_'+src,i,gid,'principal' if not pos else 'linked',str(pos),user['id']))
+      c.execute("INSERT INTO records(id,base,kind,company_id,title,status,body,created_by) VALUES "+','.join(["(%s,%s,'company_identity',%s,%s,%s,%s,%s)"]*len(links)),[v for row in links for v in row])
+      require(c.rowcount==len(manifest),409,'Falha de integridade.')
+      self.audit(c,user,'company_identity','14367a08bdd0bc3a')
+      db.commit()
+     except Exception:
+      db.rollback();raise
+     return self.send(200,{'groups':len(plan),'members':len(links)})
+    if action=='linked_activity':return self.linked_activity(c,user,base,query)
     if action=='hub':return self.hub(c,user,base,query)
     if action=='product_catalog':return self.product_catalog(c,user,base,query,body)
     if action=='records':return self.records(c,user,base,query,body)
@@ -391,6 +395,7 @@ class handler(BaseHTTPRequestHandler):
       contact['validacao']=str(contact_details.get('validacao') or '').strip()
       contact['validado_por']=str(contact_details.get('validado_por') or '').strip()
      c.execute('SELECT p.* FROM company_alias a JOIN companies p ON p.base=a.base AND p.id=a.source_id WHERE a.base=%s AND a.target_id=%s ORDER BY p.name',(base,ident));row['merged_companies']=c.fetchall()
+     if is_current_master(user):self.family_profile(c,base,ident,row)
      for merged in row['merged_companies']:
       merged['details']=unpack(merged.pop('payload'));merged['details'].pop('raw',None)
     else:
@@ -415,9 +420,25 @@ class handler(BaseHTTPRequestHandler):
    review_base='review_'+base
    scope=query.get('scope','all') if iscompany and query.get('suggest')!='1' else 'all'
    require(scope in ('clean','review','all'),400,'Filtro de empresas inválido.')
+   if iscompany:
+    groups=self.families(c)
+    hide=[];promote=[]
+    if groups:
+     c.execute("SELECT base,company_id FROM records WHERE base IN ('review_construtoras','review_fornecedores') AND kind='company_review'")
+     review={(r['base'][7:],r['company_id']) for r in c.fetchall()}
+     for (src,i),group in groups.items():
+      if src!=base:continue
+      members=group if part is not None else [x for x in group if x[0]==src]
+      if members[0]!=(src,i):hide.append(i)
+      elif (src,i) in review and any(k not in review for k in members):promote.append(i)
+     if hide:
+      where+=' AND id NOT IN ('+','.join(['%s']*len(hide))+')';args+=hide
    if scope!='all':
-    where+=(" AND NOT EXISTS " if scope=='clean' else " AND EXISTS ")+"(SELECT 1 FROM records rv WHERE rv.base=%s AND rv.kind='company_review' AND rv.company_id=companies.id)"
+    test="EXISTS (SELECT 1 FROM records rv WHERE rv.base=%s AND rv.kind='company_review' AND rv.company_id=companies.id)"
     args.append(review_base)
+    if promote:
+     test+=' AND id NOT IN ('+','.join(['%s']*len(promote))+')';args+=promote
+    where+=(' AND NOT (' if scope=='clean' else ' AND (')+test+')'
    if q:
     search_fields=['name','legal_name','document','email','phone'] if iscompany else ['name','email','phone']
     whole_phone=phone_digits(q) if ' ' in q else ''
@@ -490,6 +511,19 @@ class handler(BaseHTTPRequestHandler):
      for row in rows:row['review_reason']=reasons.get(row['id'],'')
     c.execute('SELECT COALESCE(a.target_id,l.company_id) company_id,COUNT(DISTINCT p.id) total FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN contacts p ON p.base=l.base AND p.id=l.contact_id WHERE l.base=%s AND l.company_id IN (SELECT source_id FROM company_alias WHERE base=%s AND target_id IN ('+marks+') UNION SELECT id FROM companies WHERE base=%s AND id IN ('+marks+')) GROUP BY COALESCE(a.target_id,l.company_id)',[base,base]+ids+[base]+ids);counts={r['company_id']:r['total'] for r in c.fetchall()}
     for row in rows:row['contact_count']=counts.get(row['id'],0)
+    batch=[(r,groups[base,r['id']]) for r in rows if (base,r['id']) in groups]
+    if batch:
+     lookup={}
+     for src in ('construtoras','fornecedores'):
+      ids=list({i for r,g in batch for a,i in g if a==src})
+      if not ids:continue
+      c.execute("SELECT company_id,contact_id FROM company_contacts WHERE base=%s AND company_id IN ("+','.join(['%s']*len(ids))+")",[src]+ids)
+      for l in c.fetchall():lookup.setdefault((src,l['company_id']),set()).add((src,l['contact_id']))
+     for r,g in batch:
+      r['contact_count']=len(set().union(*(lookup.get(k,set()) for k in g)))
+      r['family_size']=len(g)
+      r['both_sources']=len({a for a,i in g})>1
+      if r['id'] in promote:r['review_reason']=''
    if not iscompany and rows:
     ids=[r['id'] for r in rows];c.execute('SELECT DISTINCT l.contact_id,p.id,p.name,p.state FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN companies p ON p.base=l.base AND p.id=COALESCE(a.target_id,l.company_id) WHERE l.base=%s AND l.contact_id IN ('+','.join(['%s']*len(ids))+') ORDER BY p.name,p.id',[base]+ids);linked={}
     for link in c.fetchall():linked.setdefault(link['contact_id'],[]).append({'id':link['id'],'name':link['name'],'state':link['state']})
@@ -541,6 +575,60 @@ class handler(BaseHTTPRequestHandler):
    if area in AREA_SOURCE and iscompany:
     c.execute("INSERT INTO company_area(area,source_base,company_id,owner_name,source_kind,snapshot_at) VALUES(%s,%s,%s,%s,'manual',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE owner_name=VALUES(owner_name),source_kind='manual',snapshot_at=UTC_TIMESTAMP()",(area,base,ident,area_owner))
   self.audit(c,user,'save_'+table,area+':'+ident);c.connection.commit();return self.send(200,{'ok':True,'id':ident})
+ def families(self,c):
+  if hasattr(self,'_links'):return self._links
+  c.execute("SELECT base,company_id,title,body FROM records WHERE base IN ('identity_construtoras','identity_fornecedores') AND kind='company_identity' ORDER BY title,body")
+  groups={}
+  for r in c.fetchall():groups.setdefault(r['title'],[]).append((r['base'][9:],r['company_id']))
+  self._links={member:group for group in groups.values() for member in group}
+  return self._links
+
+ def linked_activity(self,c,user,base,q):
+  require(self.command=='GET' and is_current_master(user),403,'Restrito.')
+  src=AREA_SOURCE.get(base,base);key=(src,clean(q.get('id',''),64))
+  group=self.families(c).get(key)
+  require(group,404,'Ficha não encontrada.')
+  clauses=[];args=[]
+  for a,i in group:
+   areas=[s for s in user['bases'] if AREA_SOURCE.get(s,s)==a]
+   if not areas:continue
+   clauses.append('(base IN ('+','.join(['%s']*len(areas))+') AND company_id=%s)');args.extend(areas+[i])
+  require(clauses,403,'Área inacessível.')
+  where='('+' OR '.join(clauses)+')'
+  kind=q.get('kind','')
+  if kind:
+   require(kind in KINDS,400,'Tipo inválido.');where+=' AND kind=%s';args.append(kind)
+  if q.get('q'):
+   term='%'+clean(q['q'],100)+'%';where+=' AND (title LIKE %s OR body LIKE %s)';args.extend([term,term])
+  c.execute("SELECT kind,COUNT(*) n FROM records WHERE "+where+' GROUP BY kind',args)
+  counts={r['kind']:r['n'] for r in c.fetchall()}
+  window=page_window(q,sum(counts.values()),20)
+  c.execute("SELECT id,base,kind,company_id,title,status,amount,due_date,updated_at,LEFT(body,280) preview FROM records WHERE "+where+" ORDER BY updated_at DESC,id LIMIT 20 OFFSET %s",args+[window['offset']])
+  items=c.fetchall()
+  return self.send(200,{'items':items,'counts':counts,**window})
+
+ def family_profile(self,c,base,ident,row):
+  group=self.families(c).get((base,ident))
+  if not group:return
+  row['family']=[]
+  contacts=[]
+  for src,i in group:
+   c.execute("SELECT id,name,legal_name,document,phone,email,city,state,sector FROM companies WHERE base=%s AND id=%s",(src,i))
+   member=c.fetchone()
+   member['origin_area']='construcompras' if src=='construtoras' else 'marketing_online'
+   member['source']=src
+   row['family'].append(member)
+   if src==base and i==ident:people=row['contacts']
+   else:
+    c.execute("SELECT p.id,p.name,p.role,p.email,p.phone,p.payload FROM company_contacts l JOIN contacts p ON p.base=l.base AND p.id=l.contact_id WHERE l.base=%s AND l.company_id=%s ORDER BY p.name",[src,i])
+    people=c.fetchall()
+    for p in people:
+     meta=unpack(p.pop('payload')) or {}
+     p.update(phone2=meta.get('telefone_2',''),linkedin=valid_linkedin_url(meta.get('linkedin','')),contato_comercial=meta.get('contato_comercial',''),validacao=meta.get('validacao',''),validado_por=meta.get('validado_por',''))
+   for p in people:
+    p.update(original_company=i,origin_area=member['origin_area'],linked_source=not(src==base and i==ident))
+    contacts.append(p)
+  row['contacts']=list({(AREA_SOURCE[p['origin_area']],p['id']):p for p in reversed(contacts)}.values())[::-1]
  def consolidated(self,c,user,query):
   table=query.get('list')
   require(self.command=='GET' and is_current_master(user) and table in ('records','companies','contacts') and not any(query.get(k) for k in ('id','company_id','suggest','summary')),400,'Listagem inválida.')
@@ -615,9 +703,20 @@ class handler(BaseHTTPRequestHandler):
    ids=company_members(c,source,ident)
    where=area+' AND company_id IN ('+marks(ids)+')'
    args=allowed+ids
-   history=rows("SELECT base,id,title,status,LEFT(body,1200) body,"+NOTE_DAY+" day FROM records WHERE "+where+" AND kind='notes' ORDER BY day DESC,updated_at DESC LIMIT 40",args)
+   group=self.families(c).get((source,ident))
+   if group:
+    allowed=[a for a in AREA_SOURCE if a in user['bases']]
+    area='base IN ('+marks(allowed)+')'
+    pieces=[];args=[]
+    for src,i in group:
+     a=[ar for ar in allowed if AREA_SOURCE[ar]==src]
+     if a:
+      pieces.append('(base IN ('+marks(a)+') AND company_id=%s)');args.extend(a+[i])
+    where='('+' OR '.join(pieces)+')'
+   qualified=where.replace('base IN','r.base IN').replace(' AND company_id',' AND r.company_id')
+   history=rows("SELECT base,id,company_id,title,status,LEFT(body,1200) body,"+NOTE_DAY+" day FROM records WHERE "+where+" AND kind='notes' ORDER BY day DESC,updated_at DESC LIMIT 40",args)
    upcoming=rows("SELECT base,id,title,kind,due_date FROM records WHERE "+where+" AND kind IN ('notes','tasks') AND due_date<>'' AND "+active+" ORDER BY due_date LIMIT 10",args)
-   sales=rows("SELECT r.base,r.kind,r.id,r.title,r.amount,r.status,o.payload FROM records r LEFT JOIN record_operations o ON o.record_id=r.id AND o.base=r.base WHERE r."+where.replace(' AND company_id',' AND r.company_id')+" AND r.kind IN ('proposals','opportunities') ORDER BY r.updated_at DESC LIMIT 100",args)
+   sales=rows("SELECT r.base,r.kind,r.id,r.company_id,r.title,r.amount,r.status,o.payload FROM records r LEFT JOIN record_operations o ON o.record_id=r.id AND o.base=r.base WHERE "+qualified+" AND r.kind IN ('proposals','opportunities') ORDER BY r.updated_at DESC LIMIT 100",args)
    names={(p['base'],p['id']):p['title'] for p in rows("SELECT base,id,title FROM records WHERE "+area+" AND kind='products'",allowed)}
    for r in sales:
     blob=r.pop('payload');r['product']=names.get((r['base'],unpack(blob).get('product_id') if blob else None),'')
@@ -1039,6 +1138,7 @@ class handler(BaseHTTPRequestHandler):
   c.execute('SELECT * FROM companies WHERE base=%s AND id IN (%s,%s) ORDER BY id FOR UPDATE',(source,source_id,target_id));rows={r['id']:r for r in c.fetchall()}
   require(len(rows)==2,404,'Uma das empresas não existe nesta base.')
   require(canonical_company(c,source,source_id)==source_id and canonical_company(c,source,target_id)==target_id,409,'Um dos IDs já foi mesclado. Abra a ficha principal e gere outra prévia.')
+  require(not any((source,i) in self.families(c) for i in (source_id,target_id)),409,'Ficha consolidada. Revise os cadastros de origem antes de incluir outro vínculo.')
   groups={ident:company_members(c,source,ident) for ident in [source_id,target_id]};all_ids=sorted(set(groups[source_id]+groups[target_id]));marks=','.join(['%s']*len(all_ids))
   c.execute('SELECT company_id,contact_id FROM company_contacts WHERE base=%s AND company_id IN ('+marks+') ORDER BY company_id,contact_id',[source]+all_ids);links=c.fetchall()
   c.execute('SELECT * FROM company_area WHERE source_base=%s AND company_id IN ('+marks+') ORDER BY area,company_id',[source]+all_ids);owners=c.fetchall()
