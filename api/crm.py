@@ -136,9 +136,6 @@ def canonical_company(c,base,ident):
  c.execute('SELECT target_id FROM company_alias WHERE base=%s AND source_id=%s',(base,ident));alias=c.fetchone()
  return alias['target_id'] if alias else ident
 
-def identity_sig(r):
- return hashlib.sha256(json.dumps({**r,'payload':r['payload'].hex()},sort_keys=True,default=json_value).encode()).hexdigest()
-
 def company_members(c,base,ident):
  ident=canonical_company(c,base,ident)
  c.execute('SELECT source_id FROM company_alias WHERE base=%s AND target_id=%s',(base,ident))
@@ -214,7 +211,7 @@ class handler(BaseHTTPRequestHandler):
     origins=set(os.environ.get('CRM_ALLOWED_ORIGINS','https://www.grupoterrasan.com.br,https://grupoterrasan.com.br').split(','))
     require(self.headers.get('Origin') in origins,403,'Origem não autorizada.')
     require(self.headers.get('Content-Type','').split(';')[0]=='application/json',415,'Envie JSON.')
-    length=int(self.headers.get('Content-Length','0'));require(0<length<=(1600000 if action in ('documents','records','join_verified') else 65536),413,'Requisição muito grande.')
+    length=int(self.headers.get('Content-Length','0'));require(0<length<=(1600000 if action in ('documents','records') else 65536),413,'Requisição muito grande.')
     body=json.loads(self.rfile.read(length));require(isinstance(body,dict),400,'Requisição inválida.')
    db=connect()
    with db.cursor() as c:
@@ -306,38 +303,6 @@ class handler(BaseHTTPRequestHandler):
        if r['found'] is None:dangling+=1
        else:links.add((families[src,r['company_id']][0],src,r['contact_id']))
      return self.send(200,{'digest':hashlib.sha256(json.dumps(summary,separators=(',',':')).encode()).hexdigest(),'members':seen,'groups':len(set(g[0] for g in families.values())),'links':len(links),'missing_contacts':dangling})
-    if action=='join_verified':
-     require(self.command=='POST' and is_current_master(user) and user['role']=='admin',403,'Restrito.')
-     plan=body.get('plan',[])
-     require(hashlib.sha256(json.dumps(plan,separators=(',',':')).encode()).hexdigest()=='fabc2a3f86ee28f1475d1bb24e4c53839247faa7b85333179f01fd30bf11ceb4',400,'Plano inválido.')
-     manifest={(a,i):h for g in plan for a,i,h in g}
-     require(len(manifest)==3089,409,'Grupo divergente.')
-     db.begin()
-     try:
-      for src in ('construtoras','fornecedores'):
-       keys=sorted(i for a,i in manifest if a==src)
-       for start in range(0,len(keys),400):
-        ids=keys[start:start+400]
-        marks=','.join(['%s']*len(ids))
-        c.execute('SELECT * FROM companies WHERE base=%s AND id IN ('+marks+') ORDER BY id FOR UPDATE',[src]+ids)
-        data=c.fetchall()
-        require(len(data)==len(ids) and all(identity_sig(r)==manifest[src,r['id']] for r in data),409,'Cadastro alterado. Refaça a conferência.')
-        c.execute('SELECT 1 FROM company_alias WHERE base=%s AND (source_id IN ('+marks+') OR target_id IN ('+marks+')) LIMIT 1',[src]+ids+ids)
-        require(not c.fetchone(),409,'Mesclagem anterior encontrada.')
-      links=[]
-      for group in plan:
-       gid=str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis/identity/'+group[0][0]+'/'+group[0][1]))
-       for pos,(src,i,h) in enumerate(group):
-        links.append((str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis/member/'+src+'/'+i)),'identity_'+src,i,gid,'principal' if not pos else 'linked',str(pos),user['id']))
-      for start in range(0,len(links),400):
-       batch=links[start:start+400]
-       c.execute("INSERT INTO records(id,base,kind,company_id,title,status,body,created_by) VALUES "+','.join(["(%s,%s,'company_identity',%s,%s,%s,%s,%s)"]*len(batch)),[v for row in batch for v in row])
-       require(c.rowcount==len(batch),409,'Falha de integridade.')
-      self.audit(c,user,'company_identity','fabc2a3f86ee28f1')
-      db.commit()
-     except Exception:
-      db.rollback();raise
-     return self.send(200,{'groups':len(plan),'members':len(links)})
     if action=='hub':return self.hub(c,user,base,query)
     if action=='product_catalog':return self.product_catalog(c,user,base,query,body)
     if action=='records':return self.records(c,user,base,query,body)
@@ -448,7 +413,7 @@ class handler(BaseHTTPRequestHandler):
      review={(r['base'][7:],r['company_id']) for r in c.fetchall()}
      for (src,i),group in groups.items():
       if src!=base:continue
-      members=group if part is not None else [x for x in group if x[0]==src]
+      members=group if part is not None and not query.get("package") else [x for x in group if x[0]==src]
       if members[0]!=(src,i):hide.append(i)
       elif (src,i) in review and any(k not in review for k in members):promote.append(i)
      if hide:
@@ -653,6 +618,9 @@ class handler(BaseHTTPRequestHandler):
   table=query.get('list')
   require(self.command=='GET' and is_current_master(user) and table in ('records','companies','contacts') and not any(query.get(k) for k in ('id','company_id','suggest','summary')),400,'Listagem inválida.')
   areas=[a for a in AREA_SOURCE if a in user['bases']]
+  if query.get('package'):
+   require(query['package'] in areas,403,'Origem inválida.')
+   areas=[a for a in areas if AREA_SOURCE[a]==AREA_SOURCE[query['package']]]
   if table!='records':
    areas=[next(a for a in areas if AREA_SOURCE[a]==src) for src in dict.fromkeys(AREA_SOURCE[a] for a in areas)]
   def call(a,part):
@@ -674,7 +642,7 @@ class handler(BaseHTTPRequestHandler):
   mode=q.get('mode','home')
   allowed=[a for a in AREA_SOURCE if a in user['bases']]
   if q.get('area'):
-   require(q['area'] in allowed,403,'Área inválida.');allowed=[q['area']]
+   require(q['area'] in allowed,403,'Área inválida.');allowed=[a for a in allowed if AREA_SOURCE[a]==AREA_SOURCE[q['area']]]
   if mode=='profile':
    source=AREA_SOURCE.get(base,base)
    allowed=[a for a in allowed if AREA_SOURCE[a]==source]
@@ -782,6 +750,7 @@ class handler(BaseHTTPRequestHandler):
    merged={};linked=[]
    for a in AREA_SOURCE:
     if a not in user['bases']:continue
+    if query.get('package') and AREA_SOURCE[a]!=AREA_SOURCE.get(query['package']):continue
     data=self.product_catalog(c,user,a,query,body,True)
     for r in data['items']:
      k=r['key'] if r['key']!='other' else r['id']
