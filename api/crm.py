@@ -286,6 +286,30 @@ class handler(BaseHTTPRequestHandler):
      return self.send(200,{'reminders':reminders,'imports':imports,'records':counts,'other_access':'Empresas e contatos compartilham o cadastro da sua origem. Responsáveis, produtos e atendimentos são separados por área. A migração está em andamento; responsável não identificado indica vínculo ainda não conferido.'})
     if action in {'companies','contacts'}:return self.entities(c,user,base,action,query,body)
     if action=='consolidated':return self.consolidated(c,user,query)
+    if action=='proposal_review':
+     require(user['role']=='admin' and is_current_master(user) and base=='construcompras',403,'Acesso restrito.')
+     if self.command=='GET':
+      c.execute("SELECT id,company_id,base,title,status,amount FROM records WHERE kind='proposals' AND base IN ("+','.join(['%s']*len(AREA_SOURCE))+")",list(AREA_SOURCE))
+      audit_rows=sorted((r['id'],str(r['company_id'] or ''),r['base'],r['title'],r['status'],format(r['amount'] or 0,'.2f')) for r in c.fetchall())
+      return self.send(200,{'count':len(audit_rows),'digest':hashlib.sha256(json.dumps(audit_rows,separators=(',',':')).encode()).hexdigest(),'money':hashlib.sha256(json.dumps([(i,b,s,v) for i,co,b,t,s,v in audit_rows],separators=(',',':')).encode()).hexdigest()})
+     require(self.command=='POST' and hashlib.sha256(str(body.get('id','')).encode()).hexdigest()=='73eb614d290dca29e6334d714469765deb5f666dd2320b6474d90a1ffcac18c0',400,'Identificador inválido.')
+     ident=body['id']
+     db.begin()
+     try:
+      c.execute("SELECT * FROM records WHERE id=%s AND base=%s AND kind='proposals' FOR UPDATE",(ident,base))
+      target=c.fetchone()
+      require(target and target['status']=='Contratado' and target['amount']==decimal.Decimal(body['amount']) and target['title']==body['title'] and 'testeste' in target['title'].lower(),409,'Registro divergente.')
+      c.execute("SELECT payload FROM record_source_details WHERE record_id=%s AND base=%s",(ident,base))
+      src=unpack(c.fetchone()['payload'])
+      fields={f['label']:f['value'] for f in src['fields']}
+      require(src['source_id']==body['source_id'] and fields['Empresa']==body['company'] and 'testeste' in fields['Empresa'].lower() and fields['Nº']==body['number'],409,'Origem divergente.')
+      c.execute("UPDATE records SET base=%s,updated_at=updated_at WHERE id=%s AND kind='proposals' AND base=%s",('archive_'+base,ident,base))
+      require(c.rowcount==1,409,'Atualização cancelada.')
+      self.audit(c,user,'archive_test_proposal',ident)
+      db.commit()
+     except Exception:
+      db.rollback();raise
+     return self.send(200,{'archived':1})
     if action=='hub':return self.hub(c,user,base,query)
     if action=='product_catalog':return self.product_catalog(c,user,base,query,body)
     if action=='records':return self.records(c,user,base,query,body)
