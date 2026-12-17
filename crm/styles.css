@@ -301,3 +301,80 @@ dialog::backdrop{background:#10243b60;backdrop-filter:blur(2px)}
 @media(max-width:850px){.layout{display:block;padding:7px}aside{position:static;margin-bottom:8px;padding:4px}aside h2{display:none}#menu{display:flex;overflow:auto}#menu button,#menu button:is([data-view=productivity],[data-view=registry]){width:auto;flex:none;margin:0;white-space:nowrap;padding:7px 10px}#menu button:after{display:none}#workspace>header{padding:8px 12px}#workspace .area-title{flex-wrap:wrap}#workspace #global-search input{flex:1;width:auto}.detail-grid{grid-template-columns:minmax(92px,32%) minmax(0,1fr)}.hx .hx-nav{flex-wrap:nowrap;overflow:auto}.hx .hx-nav button{white-space:nowrap;flex:none}.table-wrap,.data-list .table-wrap{margin-inline:6px}.hx .hx-geo .hx-map{min-width:290px}.userbar{padding-inline:10px}}
 @media(max-width:540px){#workspace .area-title{margin:0;width:100%;justify-content:space-between}#workspace header .brand{margin-left:auto;font-size:15px}#workspace #global-search select{max-width:110px}#workspace #global-search{min-width:0}.toolbar,.pagination,.contact-index{padding-inline:9px}.hx .hx-stats{grid-template-columns:1fr 1fr}.hx .hx-stats>*{padding:9px}.userbar span{gap:3px}.userbar button{padding-inline:4px}.hx .hx-stats strong{font-size:15px}.j-company{position:sticky;left:0;max-width:calc(100vw - 60px);flex-wrap:wrap}.j-company .link{max-width:78%}.j-count{font-size:11px}.titlebar{font-size:16px}.company-filters button{padding-inline:7px}}
 @media print{aside,header,.appearance,.hx-nav,.userbar{display:none!important}.layout{display:block}main{box-shadow:none;border:0}.data-list .table-wrap{overflow:visible;max-height:none}.data-list table{min-width:0}table{font-size:9pt}}
+
+/* Painel, fichas e agenda */
+.j-heading,.j-identity,.j-jumps,.j-tabs,.j-schedule-end{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.j-heading{justify-content:space-between;color:var(--dim);font-size:12px;margin:15px 0 7px}
+.j-heading h3{margin:0;font-size:14px;font-weight:650;color:var(--navy)}
+.j-heading .ji,.j-section .ji,.j-relation .ji{color:var(--accent);vertical-align:-3px}
+.j-heading time:first-letter{text-transform:uppercase}
+.hx .j-work,.hx .j-money{margin:0 0 12px;gap:10px}
+.hx .hx-stats .hx-kpi{position:relative;padding:13px 15px;border-radius:10px;transition:transform .16s,box-shadow .16s,border-color .16s}
+.hx .hx-kpi span{display:flex;align-items:center;font-size:12px;font-weight:600;line-height:1.3}
+.hx .hx-kpi strong{font-weight:675;letter-spacing:-.04em;margin-top:7px}
+.hx .j-work .hx-kpi{background:white}
+.hx .j-work .hx-kpi strong{font-size:25px}
+.hx .j-work .ji{background:var(--wash);color:var(--accent);width:27px;height:27px;padding:5px;border-radius:8px}
+.hx .j-work [data-hgo=late] .ji{background:#fff0e9;color:#ae431f}
+.hx .j-work [data-hgo=late] strong{color:#ac411c}
+.hx .j-work button:nth-child(4) .ji{background:#e3f7ee;color:#07674f}
+.hx .j-money .hx-kpi{background:var(--navy);color:#e2eaf6;border:0}
+.hx .j-money .hx-kpi strong,.hx .j-money .hx-kpi:first-child strong{color:#fff;font-size:clamp(16px,1.48vw,23px)}
+.hx .j-money .hx-kpi:hover{color:white;background:var(--navy);box-shadow:0 4px 12px #17294430}
+.hx .j-quick{border-bottom:1px solid var(--line);padding:0 0 12px;gap:6px;font-size:12px}
+.hx .j-quick [data-hgo=directory]{margin-left:auto}
+.hx button[data-hnew],#hx-profile button[data-hnote],.j-identity+.toolbar [data-action=add-contact]{background:var(--accent);color:white;border-color:var(--accent)}
+.hx button[data-hnew]:hover,#hx-profile button[data-hnote]:hover,.j-identity+.toolbar [data-action=add-contact]:hover{background:var(--navy)}
+.j-schedule .table-wrap{margin:0}
+.j-schedule-end{justify-content:flex-end;margin-top:8px;font-size:12px}
+.j-schedule-end button,.j-phone{color:var(--accent);text-decoration:none;font-weight:600}
+.j-phone:hover{text-decoration:underline}
+.j-clear{background:var(--pale);padding:20px 15px;border:1px dashed var(--line);border-radius:9px;color:var(--dim);text-align:center}
+.j-tabs{background:var(--pale);padding:3px;gap:2px;border-radius:9px;border:1px solid var(--line)}
+.j-tabs button,.hx .j-tabs button{background:transparent;border-color:transparent;font-size:12px;color:var(--dim);min-height:28px;padding:4px 11px}
+.j-tabs button[aria-pressed=true],.hx .j-tabs button[aria-pressed=true]{color:white;background:var(--accent);border-color:var(--accent)}
+.j-date{display:inline-block;font-size:13px;line-height:1.45;font-weight:550;color:var(--ink);white-space:nowrap}
+.j-date small{display:block;font:600 11px/1.35 var(--face)}
+.j-date.overdue{color:#aa3917}
+.j-date.soon{color:var(--accent)}
+.j-state{display:inline-block;font:600 12px/1.4 var(--face);padding:3px 8px;border-radius:6px;background:var(--wash);color:var(--accent)}
+.j-state.past{background:#eaeef3;color:#48566b}
+.j-state.won{background:#def5e9;color:#086249}
+.agenda-bar{padding-bottom:4px}
+.agenda-actions{float:right;padding:9px 14px}
+.agenda-actions+div{min-height:49px}
+.j-total{font-size:12px;color:var(--dim);margin-inline:6px}
+.record-tools+.table-wrap{clear:both}
+.cal-grid .cal-cell{font-size:12px;min-height:80px;gap:4px;border-radius:8px;padding:7px;background:#fff}
+.cal-grid .cal-empty{background:var(--pale)}
+.cal-grid .cal-has{background:var(--wash);color:var(--navy)}
+.cal-grid .cal-today{border:2px solid var(--accent)}
+.cal-today strong{background:var(--accent);color:#fff;padding:1px 6px;border-radius:7px}
+.cal-grid .cal-item{font-size:11px;max-width:100%;border-left:2px solid var(--accent);padding-left:5px}
+.j-identity{padding:8px 15px;background:var(--pale);border-bottom:1px solid var(--line)}
+.j-identity .record-id{font-size:12px;color:var(--dim);overflow-wrap:anywhere;padding:0;margin:0}
+.j-jumps{margin-left:auto;gap:3px}
+.j-jumps button{border:0;color:var(--accent);background:transparent;min-height:26px;padding:4px 8px;font-size:12px}
+.j-jumps button:hover{background:var(--wash);text-decoration:underline}
+#hx-profile{padding:0 15px 8px}
+#hx-profile .j-relation{margin:3px 0 9px}
+#hx-profile .j-relation>div{padding:12px;background:var(--pale);color:var(--dim);line-height:1.5}
+#hx-profile .j-relation b,#hx-profile .j-date{color:var(--navy);font-size:15px;margin:3px 0}
+#hx-profile .j-date.overdue{color:#aa3917}
+#hx-profile .j-date small{display:inline-block;margin-left:6px}
+#content .detail-grid{margin:0;padding:12px 17px;grid-template-columns:minmax(105px,16%) minmax(0,1fr) minmax(105px,16%) minmax(0,1fr);gap:0 12px}
+.detail-grid dt,.detail-grid dd{border-bottom:1px solid var(--pale);padding:6px 0;overflow-wrap:anywhere;margin:0}
+.detail-grid dt{font:550 12px/1.6 var(--face);color:var(--dim)}
+.detail-grid dd{font-size:13px}
+.j-section,#company-contacts,#company-history{scroll-margin-top:42px}
+.j-section:focus,#company-contacts:focus,#company-history:focus{outline:2px solid var(--accent);outline-offset:-2px}
+@media(prefers-reduced-motion:no-preference){
+ @keyframes jrAppear{from{opacity:.65;transform:translateY(3px)}to{opacity:1;transform:none}}
+ .hx-stats,.titlebar,.j-schedule,.table-wrap,dialog[open]{animation:jrAppear .16s ease-out}
+ .hx .hx-stats .hx-kpi:hover,.pc button.pc-card:hover{transform:translateY(-2px)}
+ button:not(:disabled):active{transform:translateY(1px)}
+ input,select,textarea,tbody tr,.pc button.pc-card{transition:background-color .14s,border-color .14s,box-shadow .14s,transform .14s}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:850px){#content .detail-grid{grid-template-columns:minmax(85px,32%) minmax(0,1fr)}.j-jumps{margin-left:0}.hx .j-quick [data-hgo=directory]{margin-left:0}.j-tabs button,.hx .j-tabs button{padding-inline:7px}.agenda-actions{float:none;padding-bottom:0}.hx .hx-stats .hx-kpi{padding:10px}.j-heading{align-items:start}}
+@media(max-width:620px){.hx .j-money,#hx-profile .j-relation{grid-template-columns:1fr}.hx .j-money button.hx-kpi{display:flex;align-items:center;justify-content:space-between;gap:8px}.hx .j-money button.hx-kpi strong{margin:0}.hx .hx-kpi span{font-size:11px}.cal-grid .cal-cell{min-height:48px;padding:3px}.cal-grid .cal-cell small{font-size:10px;overflow-wrap:anywhere}.j-jumps button{padding-inline:5px}.hx .j-work .ji{padding:3px;width:20px;height:20px;margin-right:5px}}
