@@ -136,6 +136,9 @@ def canonical_company(c,base,ident):
  c.execute('SELECT target_id FROM company_alias WHERE base=%s AND source_id=%s',(base,ident));alias=c.fetchone()
  return alias['target_id'] if alias else ident
 
+def inactive_sql(alias,field='legal_name'):
+ return "LOWER(CONCAT_WS(' ',"+alias+".name,"+alias+"."+field+")) REGEXP '(^|[^a-z0-9])inativ[ao]s?([^a-z0-9]|$)'"
+
 def company_members(c,base,ident):
  ident=canonical_company(c,base,ident)
  c.execute('SELECT source_id FROM company_alias WHERE base=%s AND target_id=%s',(base,ident))
@@ -402,6 +405,10 @@ class handler(BaseHTTPRequestHandler):
     return self.send(200,row)
    offset=pagination(query);q=clean(query.get('q',''),100).strip();where='base=%s';args=[base]
    if iscompany:where+=' AND NOT EXISTS (SELECT 1 FROM company_alias ca WHERE ca.base=companies.base AND ca.source_id=companies.id)'
+   visibility=query.get('visibility','active')
+   require(visibility in ('all','active','inactive'),400,'Filtro inválido.')
+   if iscompany and visibility!='all':
+    where+=(' AND (' if visibility=='inactive' else ' AND NOT (')+inactive_sql('companies')+')'
    review_base='review_'+base
    scope=query.get('scope','all') if iscompany and query.get('suggest')!='1' else 'all'
    require(scope in ('clean','review','all'),400,'Filtro de empresas inválido.')
@@ -459,19 +466,26 @@ class handler(BaseHTTPRequestHandler):
     args.append(letter)
    if not iscompany and query.get('unlinked')=='1':where+=' AND NOT EXISTS (SELECT 1 FROM company_contacts l WHERE l.base=contacts.base AND l.contact_id=contacts.id)'
    limit=8 if query.get('suggest')=='1' else 50
+   listing=table
+   if not iscompany:
+    primary_company=("SELECT l.contact_id pcid,MIN(IF("+inactive_sql('p')+",NULL,p.name)) pcname,MIN(p.id) pcid_company,MIN(IF("+inactive_sql('p')+",1,0)) only_inactive FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN companies p ON p.base=l.base AND p.id=COALESCE(a.target_id,l.company_id) WHERE l.base=%s GROUP BY l.contact_id")
+    listing+=' LEFT JOIN ('+primary_company+') pc ON pc.pcid=contacts.id'
+    args.insert(0,base)
+    if visibility!='all':
+     where+=(' AND (' if visibility=='inactive' else ' AND NOT (')+inactive_sql('contacts','role')+' OR COALESCE(pc.only_inactive,0)=1)'
    meta={}
    if part=='count':
-    c.execute('SELECT COUNT(*) total FROM '+table+' WHERE '+where,args);return c.fetchone()['total']
+    c.execute('SELECT COUNT(*) total FROM '+listing+' WHERE '+where,args);return c.fetchone()['total']
    if part is not None:offset,limit=part
    elif query.get('suggest')!='1':
-    c.execute('SELECT COUNT(*) total FROM '+table+' WHERE '+where,args);meta=page_window(query,c.fetchone()['total'],limit);offset=meta['offset']
+    c.execute('SELECT COUNT(*) total FROM '+listing+' WHERE '+where,args);meta=page_window(query,c.fetchone()['total'],limit);offset=meta['offset']
    select_fields='id,'+','.join(fields)+(',payload' if not iscompany or query.get('suggest')!='1' else '')
    grouped_contacts=not iscompany and query.get('unlinked')!='1' and query.get('suggest')!='1' and (not q or query.get('grouped')=='1')
    if grouped_contacts:
-    primary_company=("SELECT l.contact_id pcid,MIN(p.name) pcname,MIN(p.id) pcid_company FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN companies p ON p.base=l.base AND p.id=COALESCE(a.target_id,l.company_id) WHERE l.base=%s GROUP BY l.contact_id")
-    c.execute('SELECT '+select_fields+' FROM '+table+' LEFT JOIN ('+primary_company+') pc ON pc.pcid='+table+'.id WHERE '+where+" ORDER BY (pc.pcname IS NULL),pc.pcname,pc.pcid_company,(TRIM(COALESCE(name,''))=''),name,id LIMIT %s OFFSET %s",tuple([base]+args+[limit+1,offset]));rows=c.fetchall()
+
+    c.execute('SELECT '+select_fields+' FROM '+listing+' WHERE '+where+" ORDER BY (pc.pcname IS NULL),pc.pcname,pc.pcid_company,(TRIM(COALESCE(name,''))=''),name,id LIMIT %s OFFSET %s",tuple(args+[limit+1,offset]));rows=c.fetchall()
    else:
-    c.execute('SELECT '+select_fields+' FROM '+table+' WHERE '+where+" ORDER BY (TRIM(COALESCE(name,''))=''),name,id LIMIT %s OFFSET %s",tuple(args+[limit+1,offset]));rows=c.fetchall()
+    c.execute('SELECT '+select_fields+' FROM '+listing+' WHERE '+where+" ORDER BY (TRIM(COALESCE(name,''))=''),name,id LIMIT %s OFFSET %s",tuple(args+[limit+1,offset]));rows=c.fetchall()
    if not iscompany:
     for row in rows:row['phone2']=unpack(row.pop('payload')).get('telefone_2','')
    if iscompany and query.get('suggest')!='1':
@@ -510,7 +524,7 @@ class handler(BaseHTTPRequestHandler):
       r['both_sources']=len({a for a,i in g})>1
       if r['id'] in promote:r['review_reason']=''
    if not iscompany and rows:
-    ids=[r['id'] for r in rows];c.execute('SELECT DISTINCT l.contact_id,p.id,p.name,p.state FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN companies p ON p.base=l.base AND p.id=COALESCE(a.target_id,l.company_id) WHERE l.base=%s AND l.contact_id IN ('+','.join(['%s']*len(ids))+') ORDER BY p.name,p.id',[base]+ids);linked={}
+    ids=[r['id'] for r in rows];c.execute('SELECT DISTINCT l.contact_id,p.id,p.name,p.state FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN companies p ON p.base=l.base AND p.id=COALESCE(a.target_id,l.company_id) WHERE l.base=%s AND l.contact_id IN ('+','.join(['%s']*len(ids))+')'+(' AND NOT ('+inactive_sql('p')+')' if visibility=='active' else '')+' ORDER BY p.name,p.id',[base]+ids);linked={}
     for link in c.fetchall():linked.setdefault(link['contact_id'],[]).append({'id':link['id'],'name':link['name'],'state':link['state']})
     for row in rows:row['companies']=linked.get(row['id'],[])
    if part is not None:return rows[:limit]
@@ -716,6 +730,7 @@ class handler(BaseHTTPRequestHandler):
   if mode in ('map','directory','radar'):
    where='p.base IN ('+marks(sources)+') AND NOT EXISTS (SELECT 1 FROM company_alias ca WHERE ca.base=p.base AND ca.source_id=p.id)'
    args=sources[:]
+   where+=' AND NOT ('+inactive_sql('p')+')'
    groups=self.families(c)
    for src in sources:
     skip=[i for (a,i),g in groups.items() if a==src and (a,i)!=next(k for k in g if k[0] in sources)]
