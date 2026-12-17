@@ -212,15 +212,16 @@ class handler(BaseHTTPRequestHandler):
     if action=='review_seed':
      require(self.command=='POST' and user['role']=='admin',403,'Sem acesso.')
      require(hashlib.sha256(json.dumps(body,sort_keys=True,separators=(',',':')).encode()).hexdigest()=='1f4bf1d50b5257ea57ef2be7f12cbc5e242280e71f90672361e444338da95ddf',400,'Arquivo inválido.')
-     c.execute("CREATE TABLE IF NOT EXISTS jarvis_company_review (base VARCHAR(32) NOT NULL,company_id VARCHAR(64) NOT NULL,reason VARCHAR(200) NOT NULL,PRIMARY KEY(base,company_id))")
+     try:c.execute("CREATE TABLE IF NOT EXISTS jarvis_company_review (base VARCHAR(32) NOT NULL,company_id VARCHAR(64) NOT NULL,reason VARCHAR(200) NOT NULL,PRIMARY KEY(base,company_id))")
+     except Exception as ex:return self.send(503,{'stage':'ddl','code':ex.args[0] if ex.args and isinstance(ex.args[0],int) else type(ex).__name__})
      db.begin()
      try:
       c.executemany("INSERT IGNORE INTO jarvis_company_review(base,company_id,reason) VALUES (%s,%s,%s)",body['rows'])
       c.execute("SELECT COUNT(*) n FROM jarvis_company_review")
       n=c.fetchone()['n'];require(n==8177,409,'Total divergente.')
       db.commit()
-     except Exception:
-      db.rollback();raise
+     except Exception as ex:
+      db.rollback();return self.send(503,{'stage':'insert','code':ex.args[0] if ex.args and isinstance(ex.args[0],int) else type(ex).__name__})
      return self.send(200,{'count':n})
     if action=='logout':
      require(self.command=='POST',405,'Método inválido.');c.execute('DELETE FROM sessions WHERE token_hash=%s',(digest,));return self.send(200,{'ok':True},self.cookie('',0))
