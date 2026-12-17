@@ -136,9 +136,6 @@ def canonical_company(c,base,ident):
  c.execute('SELECT target_id FROM company_alias WHERE base=%s AND source_id=%s',(base,ident));alias=c.fetchone()
  return alias['target_id'] if alias else ident
 
-def identity_sig(r):
- return hashlib.sha256(json.dumps({**r,'payload':r['payload'].hex()},sort_keys=True,default=json_value).encode()).hexdigest()
-
 def company_members(c,base,ident):
  ident=canonical_company(c,base,ident)
  c.execute('SELECT source_id FROM company_alias WHERE base=%s AND target_id=%s',(base,ident))
@@ -214,7 +211,7 @@ class handler(BaseHTTPRequestHandler):
     origins=set(os.environ.get('CRM_ALLOWED_ORIGINS','https://www.grupoterrasan.com.br,https://grupoterrasan.com.br').split(','))
     require(self.headers.get('Origin') in origins,403,'Origem não autorizada.')
     require(self.headers.get('Content-Type','').split(';')[0]=='application/json',415,'Envie JSON.')
-    length=int(self.headers.get('Content-Length','0'));require(0<length<=(1600000 if action in ('documents','records','join_verified') else 65536),413,'Requisição muito grande.')
+    length=int(self.headers.get('Content-Length','0'));require(0<length<=(1600000 if action in ('documents','records') else 65536),413,'Requisição muito grande.')
     body=json.loads(self.rfile.read(length));require(isinstance(body,dict),400,'Requisição inválida.')
    db=connect()
    with db.cursor() as c:
@@ -289,35 +286,23 @@ class handler(BaseHTTPRequestHandler):
      return self.send(200,{'reminders':reminders,'imports':imports,'records':counts,'other_access':'Empresas e contatos compartilham o cadastro da sua origem. Responsáveis, produtos e atendimentos são separados por área. A migração está em andamento; responsável não identificado indica vínculo ainda não conferido.'})
     if action in {'companies','contacts'}:return self.entities(c,user,base,action,query,body)
     if action=='consolidated':return self.consolidated(c,user,query)
-    if action=='join_verified':
-     require(self.command=='POST' and is_current_master(user) and user['role']=='admin',403,'Restrito.')
-     plan=body.get('plan',[])
-     require(hashlib.sha256(json.dumps(plan,separators=(',',':')).encode()).hexdigest()=='14367a08bdd0bc3a9731bd89f7ae4a760541c0debf978fa4fe1a47790f650eee',400,'Plano inválido.')
-     manifest={(a,i):h for g in plan for a,i,h in g}
-     require(len(manifest)==804,409,'Grupo divergente.')
-     db.begin()
-     try:
-      for src in ('construtoras','fornecedores'):
-       ids=sorted(i for a,i in manifest if a==src)
-       marks=','.join(['%s']*len(ids))
-       c.execute('SELECT * FROM companies WHERE base=%s AND id IN ('+marks+') ORDER BY id FOR UPDATE',[src]+ids)
-       data=c.fetchall()
-       require(len(data)==len(ids) and all(identity_sig(r)==manifest[src,r['id']] for r in data),409,'Cadastro alterado. Refaça a conferência.')
-       c.execute('SELECT 1 FROM company_alias WHERE base=%s AND (source_id IN ('+marks+') OR target_id IN ('+marks+')) LIMIT 1',[src]+ids+ids)
-       require(not c.fetchone(),409,'Mesclagem anterior encontrada.')
-      links=[]
-      for group in plan:
-       gid=str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis/identity/'+group[0][0]+'/'+group[0][1]))
-       for pos,(src,i,h) in enumerate(group):
-        links.append((str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis/member/'+src+'/'+i)),'identity_'+src,i,gid,'principal' if not pos else 'linked',str(pos),user['id']))
-      c.execute("INSERT INTO records(id,base,kind,company_id,title,status,body,created_by) VALUES "+','.join(["(%s,%s,'company_identity',%s,%s,%s,%s,%s)"]*len(links)),[v for row in links for v in row])
-      require(c.rowcount==len(manifest),409,'Falha de integridade.')
-      self.audit(c,user,'company_identity','14367a08bdd0bc3a')
-      db.commit()
-     except Exception:
-      db.rollback();raise
-     return self.send(200,{'groups':len(plan),'members':len(links)})
     if action=='linked_activity':return self.linked_activity(c,user,base,query)
+    if action=='identity_summary':
+     require(self.command=='GET' and is_current_master(user),403,'Restrito.')
+     families=self.families(c)
+     summary=sorted((b,i,*g[0]) for (b,i),g in families.items())
+     links=set();seen=0;dangling=0
+     for src in ('construtoras','fornecedores'):
+      ids=[i for b,i in families if b==src]
+      if not ids:continue
+      clause=' WHERE base=%s AND id IN ('+','.join(['%s']*len(ids))+')'
+      c.execute('SELECT COUNT(*) n FROM companies'+clause,[src]+ids)
+      seen+=c.fetchone()['n']
+      c.execute('SELECT l.company_id,l.contact_id,p.id found FROM company_contacts l LEFT JOIN contacts p ON p.base=l.base AND p.id=l.contact_id WHERE l.base=%s AND l.company_id IN ('+','.join(['%s']*len(ids))+')',[src]+ids)
+      for r in c.fetchall():
+       if r['found'] is None:dangling+=1
+       else:links.add((families[src,r['company_id']][0],src,r['contact_id']))
+     return self.send(200,{'digest':hashlib.sha256(json.dumps(summary,separators=(',',':')).encode()).hexdigest(),'members':seen,'groups':len(set(g[0] for g in families.values())),'links':len(links),'missing_contacts':dangling})
     if action=='hub':return self.hub(c,user,base,query)
     if action=='product_catalog':return self.product_catalog(c,user,base,query,body)
     if action=='records':return self.records(c,user,base,query,body)
@@ -386,7 +371,7 @@ class handler(BaseHTTPRequestHandler):
     c.execute('SELECT * FROM '+table+' WHERE base=%s AND id=%s',(base,ident));row=c.fetchone();require(row,404,'Cadastro não encontrado.');row['details']=unpack(row.pop('payload'))
     if iscompany:
      members=company_members(c,base,ident)
-     c.execute('SELECT DISTINCT p.id,p.name,p.role,p.phone,p.email,p.payload FROM company_contacts l JOIN contacts p ON p.base=l.base AND p.id=l.contact_id WHERE l.base=%s AND l.company_id IN ('+','.join(['%s']*len(members))+') ORDER BY p.name',[base]+members);row['contacts']=c.fetchall()
+     c.execute('SELECT p.id,p.name,p.role,p.phone,p.email,p.payload FROM company_contacts l JOIN contacts p ON p.base=l.base AND p.id=l.contact_id WHERE l.base=%s AND l.company_id IN ('+','.join(['%s']*len(members))+') ORDER BY p.name',[base]+members);row['contacts']=list({r['id']:r for r in c.fetchall()}.values())
      for contact in row['contacts']:
       contact_details=unpack(contact.pop('payload'))
       contact['phone2']=contact_details.get('telefone_2','')
@@ -728,6 +713,11 @@ class handler(BaseHTTPRequestHandler):
   if mode in ('map','directory','radar'):
    where='p.base IN ('+marks(sources)+') AND NOT EXISTS (SELECT 1 FROM company_alias ca WHERE ca.base=p.base AND ca.source_id=p.id)'
    args=sources[:]
+   groups=self.families(c)
+   for src in sources:
+    skip=[i for (a,i),g in groups.items() if a==src and (a,i)!=next(k for k in g if k[0] in sources)]
+    if skip:
+     where+=' AND (p.base<>%s OR p.id NOT IN ('+marks(skip)+'))';args.extend([src]+skip)
    for k in ('state','city','sector'):
     if q.get(k):
      where+=' AND p.'+k+('=%s' if k=='state' else ' LIKE %s')
