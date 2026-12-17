@@ -185,7 +185,7 @@ class handler(BaseHTTPRequestHandler):
     origins=set(os.environ.get('CRM_ALLOWED_ORIGINS','https://www.grupoterrasan.com.br,https://grupoterrasan.com.br').split(','))
     require(self.headers.get('Origin') in origins,403,'Origem não autorizada.')
     require(self.headers.get('Content-Type','').split(';')[0]=='application/json',415,'Envie JSON.')
-    length=int(self.headers.get('Content-Length','0'));require(0<length<=(1600000 if action in ('documents','records') else 65536),413,'Requisição muito grande.')
+    length=int(self.headers.get('Content-Length','0'));require(0<length<=(1600000 if action in ('documents','records','review_seed') else 65536),413,'Requisição muito grande.')
     body=json.loads(self.rfile.read(length));require(isinstance(body,dict),400,'Requisição inválida.')
    db=connect()
    with db.cursor() as c:
@@ -209,6 +209,19 @@ class handler(BaseHTTPRequestHandler):
     require(is_current_master(user),401,'Entre para acessar o CRM.')
     user['bases']=parse_bases(user['bases'])
     if user['role']=='admin':user['bases']=list(BASES)
+    if action=='review_seed':
+     require(self.command=='POST' and user['role']=='admin',403,'Sem acesso.')
+     require(hashlib.sha256(json.dumps(body,sort_keys=True,separators=(',',':')).encode()).hexdigest()=='1f4bf1d50b5257ea57ef2be7f12cbc5e242280e71f90672361e444338da95ddf',400,'Arquivo inválido.')
+     c.execute("CREATE TABLE IF NOT EXISTS jarvis_company_review (base VARCHAR(32) NOT NULL,company_id VARCHAR(64) NOT NULL,reason VARCHAR(200) NOT NULL,PRIMARY KEY(base,company_id))")
+     db.begin()
+     try:
+      c.executemany("INSERT IGNORE INTO jarvis_company_review(base,company_id,reason) VALUES (%s,%s,%s)",body['rows'])
+      c.execute("SELECT COUNT(*) n FROM jarvis_company_review")
+      n=c.fetchone()['n'];require(n==8177,409,'Total divergente.')
+      db.commit()
+     except Exception:
+      db.rollback();raise
+     return self.send(200,{'count':n})
     if action=='logout':
      require(self.command=='POST',405,'Método inválido.');c.execute('DELETE FROM sessions WHERE token_hash=%s',(digest,));return self.send(200,{'ok':True},self.cookie('',0))
     if action=='session':return self.send(200,{'user':user,'bases':{b:BASES[b] for b in user['bases'] if b in BASES}})
