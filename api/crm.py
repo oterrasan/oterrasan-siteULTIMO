@@ -215,7 +215,9 @@ class handler(BaseHTTPRequestHandler):
      db.begin()
      try:
       vals=[(str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis-review/'+b+'/'+i)),'review_'+b,i,h,user['id']) for b,i,h in body['rows']]
-      c.executemany("INSERT IGNORE INTO records(id,base,kind,company_id,title,status,created_by) VALUES (%s,%s,'company_review',%s,%s,'review',%s)",vals)
+      for j in range(0,len(vals),800):
+       batch=vals[j:j+800]
+       c.execute("INSERT IGNORE INTO records(id,base,kind,company_id,title,status,created_by) VALUES "+','.join(["(%s,%s,'company_review',%s,%s,'review',%s)"]*len(batch)),[x for row in batch for x in row])
       c.execute("SELECT COUNT(*) n FROM records WHERE base IN ('review_construtoras','review_fornecedores') AND kind='company_review'")
       n=c.fetchone()['n'];require(n==8177,409,'Total divergente.')
       db.commit()
