@@ -271,6 +271,10 @@ async function hAction(b){
  if(x.hsalearea){base=x.hsalearea;$('#modal').close();if(x.hkind==='products')return openRecord(x.hsku,'products');return editRecord({operation:{product_id:x.hsku}},x.hkind)}
  if(x.hall){scopeArea='';$('#modal').close();return hOpen()}
  if(x.hcreatearea){base=x.hcreatearea;$('#modal').close();if(view==='companies'||view==='contacts')return editEntity();return editRecord({},view)}
+ if(b.id==='hx-home'){
+  scopeArea='';hReset(bases.construcompras?'construcompras':Object.keys(bases)[0]||'');
+  $('#global-search')?.reset?.();window.scrollTo(0,0);
+ }
  if(x.hgo==='home'&&$('#modal').open)$('#modal').close();if(x.hgo)return x.hgo==='late'?hOpen('agenda',{period:'late'}):hOpen(x.hgo);
  if(x.hwork){$('#modal').close();hReset(x.hwork);scopeArea=x.hwork;return hOpen()}
  if(x.hfullagenda){openAgenda();recordFilters={};setAgenda(x.hfullagenda==='any'?'all':x.hfullagenda);recordFilters.only_open='1';if(x.hfullagenda==='any')agendaLabel='Pendentes';agendaReturn=null;return render()}

@@ -439,3 +439,31 @@ dialog::backdrop{background:#10243b60;backdrop-filter:blur(2px)}
 @container(max-width:960px){.start-screen .hx-nav .ji{display:none}.start-grid{grid-template-columns:1.1fr 1fr}.start-panel{padding-inline:11px}.start-hero{padding:18px}.start-panel .j-heading h3{font-size:14px}.start-follow span{display:block;margin-left:0}.hx .start-tabs button{padding-inline:3px}}
 @container(max-width:765px){.start-grid{grid-template-columns:1fr}.start-sky{width:52%;opacity:.45}.start-screen .hx-nav{flex-wrap:wrap}.start-follow div:last-child{margin-left:0}.start-event{gap:8px}}
 @container(max-width:460px){.start-sky{opacity:.2}.start-hero{padding:16px}.start-hero p{font-size:12px}.start-hero time{font-size:10px}.start-actions{gap:5px}.hx .start-actions button{font-size:11px;padding:6px}.start-actions .ji{display:none}.start-event{grid-template-columns:62px minmax(0,1fr) 32px}.start-follow>.ji{display:none}.start-metrics .ji{display:none}.hx .start-metrics button{padding:8px}.start-panel .j-heading .ji{display:none}}
+
+/* Cabeçalho do aplicativo */
+#workspace>header{display:grid;grid-template-columns:174px minmax(280px,1fr) auto auto;align-items:center;gap:clamp(12px,2vw,32px);padding:10px 20px}
+#workspace header #hx-home.brand{order:0;display:inline-flex;align-items:baseline;justify-self:start;text-align:left;gap:6px;color:var(--navy);background:transparent;border:0;letter-spacing:.09em;font-size:21px;padding:4px 7px;margin:0}
+#workspace header #hx-home.brand small{color:var(--accent);margin:0;font:700 11px var(--face);letter-spacing:.045em}
+#workspace header #hx-home.brand:hover{background:var(--wash);color:var(--accent)}
+#workspace header #global-search{order:0;grid-column:auto;grid-row:auto;flex-wrap:nowrap;justify-self:center;min-width:0;width:100%;max-width:590px}
+#workspace header #global-search input{flex:1;width:auto;min-width:0}
+#workspace header #global-search button{padding-inline:16px}
+#workspace header .area-title{order:0;width:auto;gap:10px;flex-wrap:nowrap;margin:0}
+#workspace header #change-area{display:flex;align-items:center;min-height:34px}
+#workspace header #change-area .ji{margin-right:5px}
+#workspace header a.institution{order:0;justify-self:end;border-left:1px solid var(--line);padding-left:clamp(12px,2vw,32px);color:var(--navy)}
+#workspace header .institution small{color:var(--dim)}
+#workspace header a.institution:hover{color:var(--accent)}
+@media(max-width:950px){
+ #workspace>header{grid-template-columns:1fr auto auto;gap:8px 14px;padding:8px 14px}
+ #workspace header #global-search{grid-column:1/-1;grid-row:2;max-width:none}
+}
+@media(max-width:590px){
+ #workspace>header{grid-template-columns:1fr auto;padding:7px 10px;gap:6px}
+ #workspace header #hx-home.brand{font-size:17px;padding-inline:2px;gap:3px}
+ #workspace header a.institution{grid-column:2;grid-row:1;padding-left:6px;font-size:11px;border:none;gap:5px}
+ #workspace header a.institution img{width:28px;height:28px}
+ #workspace header a.institution small{font-size:9px}
+ #workspace header .area-title{grid-column:1/-1;grid-row:3;justify-content:space-between}
+ #workspace header #global-search button{padding-inline:9px}
+}
