@@ -23,6 +23,12 @@ ROLES={'admin','editor','reader'}
 def password_hash(password):
  salt=secrets.token_hex(16)
  return 'pbkdf2$600000$'+salt+'$'+hashlib.pbkdf2_hmac('sha256',password.encode(),bytes.fromhex(salt),600000).hex()
+# Temporary single-account policy. Keep historical users and their records intact.
+def is_current_master(row):
+ if not row or row.get('role')!='admin':return False
+ identity=hashlib.sha256(row['login'].strip().casefold().encode()).hexdigest()
+ return hmac.compare_digest(identity,'068e7ca722ab965d96e2d58c724c331d15b3734ce234abbf281af94a79f64295')
+
 def verify_password(password,encoded):
  try:
   algo,n,salt,digest=encoded.split('$')
@@ -182,7 +188,7 @@ class handler(BaseHTTPRequestHandler):
      c.execute('SELECT attempts FROM login_attempts WHERE bucket=%s',(bucket,));require(c.fetchone()['attempts']<=10,429,'Muitas tentativas. Aguarde 15 minutos.')
      c.execute('SELECT * FROM users WHERE login=%s AND active=TRUE',(login,));user=c.fetchone()
      encoded=user['password_hash'] if user else 'pbkdf2$600000$'+'00'*16+'$'+'00'*32
-     valid=verify_password(password,encoded);require(user and valid,401,'Login ou senha incorretos.')
+     valid=verify_password(password,encoded);require(valid and is_current_master(user),401,'Login ou senha incorretos.')
      c.execute('DELETE FROM login_attempts WHERE bucket=%s',(bucket,))
      c.execute('DELETE FROM sessions WHERE expires_at<UTC_TIMESTAMP()')
      token=secrets.token_urlsafe(32)
@@ -191,7 +197,7 @@ class handler(BaseHTTPRequestHandler):
     cookies=SimpleCookie();cookies.load(self.headers.get('Cookie',''));token=cookies['jarvis_session'].value if 'jarvis_session' in cookies else ''
     digest=hashlib.sha256(token.encode()).hexdigest()
     c.execute('SELECT u.id,u.login,u.name,u.role,u.bases FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=%s AND s.expires_at>UTC_TIMESTAMP() AND u.active=TRUE',(digest,));user=c.fetchone()
-    require(user,401,'Entre para acessar o CRM.')
+    require(is_current_master(user),401,'Entre para acessar o CRM.')
     user['bases']=parse_bases(user['bases'])
     if user['role']=='admin':user['bases']=list(BASES)
     if action=='logout':
@@ -283,9 +289,10 @@ class handler(BaseHTTPRequestHandler):
   return f'jarvis_session={token}; Path=/api/crm; HttpOnly; SameSite=Strict; Max-Age={age}'+secure
  def audit(self,c,user,action,entity):c.execute('INSERT INTO audit_log(user_id,action,entity) VALUES(%s,%s,%s)',(user['id'],action,entity[:100]))
  def users(self,c,user,body):
+  require(self.command=='GET',403,'Acesso exclusivo do master. Novas contas estão suspensas.')
   require(user['role']=='admin',403,'Área restrita à administração.')
   if self.command=='GET':
-   c.execute('SELECT id,login,name,role,bases,active FROM users ORDER BY name');return self.send(200,{'items':c.fetchall()})
+   c.execute('SELECT id,login,name,role,bases,active FROM users WHERE id=%s',(user["id"],));return self.send(200,{'items':c.fetchall()})
   if self.command=='PATCH':
    ident=clean(body.get('id',''),36);role=body.get('role');bases=body.get('bases',[]);active=body.get('active')
    require(role in ROLES and isinstance(active,bool) and isinstance(bases,list) and (bases or role=='admin') and all(b in BASES for b in bases),400,'Confira perfil, áreas e situação do usuário.')
@@ -623,8 +630,8 @@ class handler(BaseHTTPRequestHandler):
   return self.send(200,{'items':items,**meta})
 
  def operators(self,c,base):
-  c.execute('SELECT id,name,role,bases FROM users WHERE active=TRUE ORDER BY name')
-  return [{'id':r['id'],'name':r['name']} for r in c.fetchall() if r['role']=='admin' or base in parse_bases(r['bases'])]
+  c.execute('SELECT id,name,role,bases,login FROM users WHERE active=TRUE ORDER BY name')
+  return [{'id':r['id'],'name':r['name']} for r in c.fetchall() if is_current_master(r)]
 
  def validate_operation(self,c,base,company_id,value,kind=None):
   require(isinstance(value,dict),400,'Detalhes inválidos.')
