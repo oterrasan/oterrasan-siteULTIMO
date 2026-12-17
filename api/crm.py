@@ -508,28 +508,12 @@ class handler(BaseHTTPRequestHandler):
     c.execute("INSERT INTO company_area(area,source_base,company_id,owner_name,source_kind,snapshot_at) VALUES(%s,%s,%s,%s,'manual',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE owner_name=VALUES(owner_name),source_kind='manual',snapshot_at=UTC_TIMESTAMP()",(area,base,ident,area_owner))
   self.audit(c,user,'save_'+table,area+':'+ident);c.connection.commit();return self.send(200,{'ok':True,'id':ident})
  def product_catalog(self,c,user,base,query,body):
-  require(self.command in ('GET','POST'),405,'Método inválido.')
-  if self.command=='POST':
-   require(user['role']=='admin' and body.get('catalog')=='terrasan',403,'Restrito ao administrador.')
-   areas=[a for a in BASES if a in user['bases'] and a in AREA_SOURCE]
-   rows=[]
-   c.connection.begin()
-   try:
-    for area in areas:
-     c.execute("SELECT title FROM records WHERE base=%s AND kind='products'",(area,))
-     existing={r['title'].strip().casefold() for r in c.fetchall()}
-     rows.extend((catalog_id(area,key),area,title,description,user['id']) for key,title,description in TERRASAN_PRODUCTS if title.casefold() not in existing)
-    if rows:
-     c.execute("INSERT INTO records(id,base,kind,title,body,status,created_by,amount) VALUES "+','.join(["(%s,%s,'products',%s,%s,'Aberto',%s,0)"]*len(rows))+" ON DUPLICATE KEY UPDATE id=id",[v for r in rows for v in r])
-    c.connection.commit()
-   except Exception:
-    c.connection.rollback();raise
-   return self.send(200,{'areas':len(areas),'catalog':len(TERRASAN_PRODUCTS)})
+  require(self.command=='GET',405,'Método inválido.')
   keys={catalog_id(base,k):k for k,t,d in TERRASAN_PRODUCTS}
   titles={t.casefold():k for k,t,d in TERRASAN_PRODUCTS}
   order={k:n for n,(k,t,d) in enumerate(TERRASAN_PRODUCTS)}
   c.execute("SELECT id,title,body,status,amount FROM records WHERE base=%s AND kind='products' ORDER BY title,id",(base,))
-  items=c.fetchall()
+  items=list(c.fetchall())
   for r in items:r['key']=keys.get(r['id'],titles.get(r['title'].strip().casefold(),'other'))
   items.sort(key=lambda r:order.get(r['key'],999))
   if query.get('options')=='1':return self.send(200,{'items':[{'id':r['id'],'title':r['title']} for r in items]})
