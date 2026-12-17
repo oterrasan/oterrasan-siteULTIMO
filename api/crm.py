@@ -285,6 +285,7 @@ class handler(BaseHTTPRequestHandler):
       c.execute('SELECT COUNT(*) n FROM records WHERE '+where,args);reminders[label]=c.fetchone()['n']
      return self.send(200,{'reminders':reminders,'imports':imports,'records':counts,'other_access':'Empresas e contatos compartilham o cadastro da sua origem. Responsáveis, produtos e atendimentos são separados por área. A migração está em andamento; responsável não identificado indica vínculo ainda não conferido.'})
     if action in {'companies','contacts'}:return self.entities(c,user,base,action,query,body)
+    if action=='consolidated':return self.consolidated(c,user,query)
     if action=='hub':return self.hub(c,user,base,query)
     if action=='product_catalog':return self.product_catalog(c,user,base,query,body)
     if action=='records':return self.records(c,user,base,query,body)
@@ -343,7 +344,7 @@ class handler(BaseHTTPRequestHandler):
   c.execute('SELECT id FROM users WHERE login=%s',(login,));require(not c.fetchone(),409,'Este login já existe.')
   c.execute('INSERT INTO users(id,login,name,password_hash,role,bases) VALUES(%s,%s,%s,%s,%s,%s)',(str(uuid.uuid4()),login,name,password_hash(password),role,json.dumps(bases)))
   self.audit(c,user,'create_user',login);return self.send(201,{'ok':True})
- def entities(self,c,user,base,table,query,body):
+ def entities(self,c,user,base,table,query,body,part=None):
   area=base; base=AREA_SOURCE.get(area,area)
   ident=query.get('id','');iscompany=table=='companies'
   fields=['name','legal_name','city','state','document','phone','email','owner','sector'] if iscompany else ['name','role','phone','email']
@@ -425,7 +426,10 @@ class handler(BaseHTTPRequestHandler):
    if not iscompany and query.get('unlinked')=='1':where+=' AND NOT EXISTS (SELECT 1 FROM company_contacts l WHERE l.base=contacts.base AND l.contact_id=contacts.id)'
    limit=8 if query.get('suggest')=='1' else 50
    meta={}
-   if query.get('suggest')!='1':
+   if part=='count':
+    c.execute('SELECT COUNT(*) total FROM '+table+' WHERE '+where,args);return c.fetchone()['total']
+   if part is not None:offset,limit=part
+   elif query.get('suggest')!='1':
     c.execute('SELECT COUNT(*) total FROM '+table+' WHERE '+where,args);meta=page_window(query,c.fetchone()['total'],limit);offset=meta['offset']
    select_fields='id,'+','.join(fields)+(',payload' if not iscompany or query.get('suggest')!='1' else '')
    grouped_contacts=not iscompany and query.get('unlinked')!='1' and query.get('suggest')!='1' and (not q or query.get('grouped')=='1')
@@ -462,6 +466,7 @@ class handler(BaseHTTPRequestHandler):
     ids=[r['id'] for r in rows];c.execute('SELECT DISTINCT l.contact_id,p.id,p.name,p.state FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN companies p ON p.base=l.base AND p.id=COALESCE(a.target_id,l.company_id) WHERE l.base=%s AND l.contact_id IN ('+','.join(['%s']*len(ids))+') ORDER BY p.name,p.id',[base]+ids);linked={}
     for link in c.fetchall():linked.setdefault(link['contact_id'],[]).append({'id':link['id'],'name':link['name'],'state':link['state']})
     for row in rows:row['companies']=linked.get(row['id'],[])
+   if part is not None:return rows[:limit]
    return self.send(200,{'items':rows[:limit],'has_more':len(rows)>limit,'offset':offset,'limit':limit,**meta})
   require(self.command in {'POST','PATCH'},405,'Método inválido.')
   require(user['role']=='admin',403,'Somente o master pode alterar cadastros compartilhados. Atendimentos podem ser registrados na sua área.')
@@ -508,6 +513,26 @@ class handler(BaseHTTPRequestHandler):
    if area in AREA_SOURCE and iscompany:
     c.execute("INSERT INTO company_area(area,source_base,company_id,owner_name,source_kind,snapshot_at) VALUES(%s,%s,%s,%s,'manual',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE owner_name=VALUES(owner_name),source_kind='manual',snapshot_at=UTC_TIMESTAMP()",(area,base,ident,area_owner))
   self.audit(c,user,'save_'+table,area+':'+ident);c.connection.commit();return self.send(200,{'ok':True,'id':ident})
+ def consolidated(self,c,user,query):
+  table=query.get('list')
+  require(self.command=='GET' and is_current_master(user) and table in ('records','companies','contacts') and not any(query.get(k) for k in ('id','company_id','suggest','summary')),400,'Listagem inválida.')
+  areas=[a for a in AREA_SOURCE if a in user['bases']]
+  if table!='records':
+   areas=[next(a for a in areas if AREA_SOURCE[a]==src) for src in dict.fromkeys(AREA_SOURCE[a] for a in areas)]
+  def call(a,part):
+   if table=='records':return self.records(c,user,a,query,{},part)
+   return self.entities(c,user,a,table,query,{},part)
+  sizes=[(a,call(a,'count')) for a in areas]
+  total=sum(n for _,n in sizes);meta=page_window(query,total,50)
+  skip=meta['offset'];items=[]
+  for a,n in sizes:
+   if skip>=n:skip-=n;continue
+   batch=call(a,(skip,50-len(items)))
+   for r in batch:r['origin_area']=a
+   items.extend(batch);skip=0
+   if len(items)>=50:break
+  return self.send(200,{'items':items,'has_more':meta['offset']+len(items)<total,'limit':50,**meta})
+
  def hub(self,c,user,base,q):
   require(self.command=='GET' and is_current_master(user),403,'Acesso restrito.')
   mode=q.get('mode','home')
@@ -547,12 +572,13 @@ class handler(BaseHTTPRequestHandler):
     where+=" AND r.status NOT IN ('Arquivado','Perdido','Cancelado','Descartado','Importado','Concluído')"
     if q.get('q'):
      where+=" AND r.title LIKE %s";args.append('%'+clean(q['q'],100)+'%')
-   data=rows("SELECT r.id,r.base,r.kind,r.company_id,r.title,r.status,r.amount,r.due_date,o.stage,o.payload FROM records r LEFT JOIN record_operations o ON o.record_id=r.id AND o.base=r.base WHERE "+where+" ORDER BY r.updated_at DESC,r.id LIMIT 2001",args)
+   data=rows("SELECT r.id,r.base,r.kind,r.company_id,r.title,r.status,r.amount,r.due_date,o.stage,o.payload FROM records r LEFT JOIN record_operations o ON o.record_id=r.id AND o.base=r.base WHERE "+where+" ORDER BY (r.status='Contratado'),r.updated_at DESC,r.id LIMIT 2001",args)
    products={(p['base'],p['id']):p['title'] for p in rows("SELECT base,id,title FROM records WHERE "+area+" AND kind='products'",allowed)}
    for r in data:
     blob=r.pop('payload');op=unpack(blob) if blob else {}
     r['product']=products.get((r['base'],op.get('product_id')),'')
-   return send(items=label(data[:2000]),more=len(data)>2000)
+   missing=rows("SELECT r.kind,r.status,COUNT(*) n,SUM(r.amount) v FROM records r LEFT JOIN record_operations o ON o.record_id=r.id AND o.base=r.base WHERE r.base IN ("+marks(allowed)+") AND r.kind IN ('proposals','opportunities') AND o.record_id IS NULL GROUP BY r.kind,r.status",allowed) if mode=='performance' else []
+   return send(items=label(data[:2000]),more=len(data)>2000,missing=missing)
   if mode=='profile':
    ident=clean(q.get('id',''),64);require(ident,400,'Empresa obrigatória.')
    ids=company_members(c,source,ident)
@@ -629,7 +655,7 @@ class handler(BaseHTTPRequestHandler):
    for r in linked:r['company_name']=companies.get(r['company_id'],'')
   return self.send(200,{'items':items,'linked':linked})
 
- def records(self,c,user,base,query,body):
+ def records(self,c,user,base,query,body,part=None):
   kind=query.get('kind','');require(kind in KINDS,400,'Área inválida.')
   if self.command=='GET':
    if query.get('id'):
@@ -661,7 +687,10 @@ class handler(BaseHTTPRequestHandler):
    page_size=int(query.get('page_size','50'));require(page_size in [3,10,25,50],400,'Tamanho de página inválido.')
    limit=8 if query.get('suggest')=='1' else page_size
    meta={}
-   if query.get('suggest')!='1':
+   if part=='count':
+    c.execute('SELECT COUNT(*) total FROM records WHERE '+where,args);return c.fetchone()['total']
+   if part is not None:page_offset,limit=part
+   elif query.get('suggest')!='1':
     c.execute('SELECT COUNT(*) total FROM records WHERE '+where,args);meta=page_window(query,c.fetchone()['total'],limit);page_offset=meta['offset']
    order='updated_at DESC,id DESC'
    if kind=='notes' and query.get('history')=='1':order=NOTE_DAY+' DESC,updated_at DESC,id DESC'
@@ -694,6 +723,7 @@ class handler(BaseHTTPRequestHandler):
       entry=found.get((r['operation'] if key=='contact_id' else r).get(key),{})
       if key=='contact_id':r['contact_name']=entry.get('name','')
       r['phone']=r.get('phone') or entry.get('phone','')
+   if part is not None:return items
    return self.send(200,{'items':items,'has_more':len(rows)>limit,'offset':page_offset,**meta})
   require(self.command in {'POST','PATCH'},405,'Método inválido.')
   ident=query.get('id','');c.connection.begin()
