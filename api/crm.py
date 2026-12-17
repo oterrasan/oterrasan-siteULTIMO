@@ -166,6 +166,8 @@ def record_filter(base,query,kind=None):
   author='%'+clean(query['author'],100)+'%';args.extend([author,author])
  if query.get('company_id'):
   company=clean(query['company_id'],64);where.append('company_id IN (SELECT source_id FROM company_alias WHERE base=%s AND target_id=%s UNION SELECT %s)');args.extend([AREA_SOURCE.get(base,base),company,company])
+ if query.get('recovery')=='1' and kind=='proposals':
+  where.append("status IN ('Perdido','Cancelado','Descartado')")
  if query.get('status'):where.append('status=%s');args.append(clean(query['status'],40))
  if query.get('only_open')=='1':where.append("status NOT IN ('Concluído','Concluída','Arquivado','Cancelado','Contratado','Perdido','Descartado')")
  if query.get('native_only')=='1':where.append('EXISTS (SELECT 1 FROM record_operations ro WHERE ro.record_id=records.id AND ro.base=records.base)')
@@ -306,6 +308,35 @@ class handler(BaseHTTPRequestHandler):
        if r['found'] is None:dangling+=1
        else:links.add((families[src,r['company_id']][0],src,r['contact_id']))
      return self.send(200,{'digest':hashlib.sha256(json.dumps(summary,separators=(',',':')).encode()).hexdigest(),'members':seen,'groups':len(set(g[0] for g in families.values())),'links':len(links),'missing_contacts':dangling})
+    if action=='desk_import':
+     require(self.command=='POST' and is_current_master(user),403,'Restrito.')
+     src=AREA_SOURCE.get(base,base)
+     cid=clean(body.get('company'),64)
+     data=body.get('rows')
+     require(isinstance(data,list) and 0<len(data)<=50 and cid,400,'Selecione de 1 a 50 contatos.')
+     db.begin()
+     try:
+      c.execute('SELECT id FROM companies WHERE base=%s AND id=%s FOR UPDATE',(src,cid));require(c.fetchone(),404,'Empresa indisponível.')
+      c.execute('SELECT p.email FROM contacts p JOIN company_contacts l ON p.base=l.base AND p.id=l.contact_id WHERE l.base=%s AND l.company_id=%s',(src,cid))
+      used={(r['email'] or '').strip().lower() for r in c.fetchall()}
+      inserted=0
+      for item in data:
+       require(isinstance(item,dict),400,'Linha inválida.')
+       name,email,role,phone=[clean(item.get(k,''),200) for k in ['name','email','role','phone']]
+       email=email.lower()
+       require(name and email.count('@')==1 and '.' in email.split('@')[1] and ' ' not in email,400,'Confira nome e e-mail de cada linha.')
+       if email in used:continue
+       c.execute('SELECT id FROM contacts WHERE base=%s AND email=%s LIMIT 1',(src,email))
+       require(not c.fetchone(),409,'Um e-mail já existe em outro cadastro. Revise os vínculos antes da importação.')
+       ident='new-'+str(uuid.uuid4())
+       c.execute("INSERT INTO contacts(base,id,name,role,phone,email,payload) VALUES(%s,%s,%s,%s,%s,%s,%s)",(src,ident,name,role,phone,email,pack({'created_in':'Jarvis CSV'})))
+       c.execute('INSERT INTO company_contacts(base,company_id,contact_id) VALUES(%s,%s,%s)',(src,cid,ident))
+       self.audit(c,user,'save_contacts',base+':'+ident)
+       inserted+=1;used.add(email)
+      db.commit()
+     except Exception:
+      db.rollback();raise
+     return self.send(200,{'inserted':inserted,'skipped':len(data)-inserted})
     if action=='desk':
      require(is_current_master(user) and self.command in ('GET','POST'),403,'Acesso restrito.')
      uid=str(user['id'])
@@ -749,7 +780,12 @@ class handler(BaseHTTPRequestHandler):
      parts.append("(SELECT base,id,kind,title,due_date,company_id FROM records WHERE "+area+" AND kind IN ('tasks','notes') AND due_date<>'' AND "+active+" AND due_date"+comparator+"%s ORDER BY due_date,id LIMIT 5)")
      params.extend(allowed+[today])
     agenda=rows(' UNION ALL '.join(parts),params)
-    return send(counts=counts,totals=totals,agenda=label(agenda),today=today,billing=[],more=False)
+    reminders=[]
+    for doc in rows("SELECT title,body FROM records WHERE base='jarvis_desk' AND kind='desk_item' AND created_by=%s AND status='active' ORDER BY updated_at DESC LIMIT 500",[user['id']]):
+     due=json.loads(doc['body'])['value'].get('due')
+     if isinstance(due,str) and '2000-01-01'<=due<=today:reminders.append({'title':doc['title'],'due':due})
+    reminders=sorted(reminders,key=lambda x:x['due'])[:10]
+    return send(counts=counts,totals=totals,agenda=label(agenda),today=today,billing=[],more=False,reminders=reminders)
    agenda=rows("SELECT base,id,kind,title,due_date,company_id FROM records WHERE "+area+" AND kind IN ('tasks','notes') AND due_date<>'' AND "+active+period+" ORDER BY due_date,id LIMIT 501",allowed+([today] if op else []))
    billing=rows("SELECT id,base,title,amount,due_date,status FROM records WHERE "+area+" AND kind='invoices' ORDER BY updated_at DESC LIMIT 100",allowed)
    return send(counts=counts,billing=billing,totals=totals,agenda=label(agenda[:500]),more=len(agenda)>500,today=today)

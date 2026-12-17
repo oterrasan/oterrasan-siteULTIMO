@@ -5,7 +5,7 @@ export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,
  const field=(id,t,v='',type='text')=>'<label>'+E(t)+'<input id="'+id+'" type="'+type+'" value="'+E(v)+'"></label>';
  const area=(id,t,v='',height=5)=>'<label>'+E(t)+'<textarea id="'+id+'" rows="'+height+'">'+E(v)+'</textarea></label>';
  const select=(id,t,opts)=>'<label>'+E(t)+'<select id="'+id+'">'+opts.map(o=>'<option>'+E(o)+'</option>').join('')+'</select></label>';
- const tabs={search:'Busca',queue:'Atendimentos',studio:'Studio',meet:'Reuniões',library:'Biblioteca',tools:'Ferramentas',audit:'Histórico'};
+ const tabs={search:'Busca',queue:'Atendimentos',studio:'Studio',meet:'Reuniões',library:'Biblioteca',recovery:'Recuperação',tools:'Ferramentas',audit:'Histórico'};
  const key=()=> 'jarvis.studio.'+access().id;
  function saveFile(name,text,type='text/plain;charset=utf-8'){
   const url=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)
@@ -23,7 +23,7 @@ export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,
   const host=document.querySelector('#hx-body');if(!host)return;
   host.innerHTML='<section id="jd"><div class="jd-tabs">'+Object.entries(tabs).map(([k,t])=>'<button data-jtab="'+k+'" aria-pressed="'+(k===tab)+'">'+t+'</button>').join('')+'</div><p id="msg" role="status"></p><div id="body"></div></section>';
   document.querySelectorAll('#jd [data-jtab]').forEach(b=>b.onclick=()=>mount(b.dataset.jtab));
-  Promise.resolve().then(()=>({search,studio,library,tools,queue,meet,audit}[tab]||studio)(extra,n)).catch(e=>{if(n===generation)say(e.message)})
+  Promise.resolve().then(()=>({search,studio,library,tools,queue,meet,audit,recovery,transfer}[tab]||studio)(extra,n)).catch(e=>{if(n===generation)say(e.message)})
  }
  const contactView=(r,kind)=>'<b>'+E(r.legal_name||r.name||r.title||'Sem nome')+'</b><small>'+E([r.company_name,r.role,r.city,r.status,r.email,r.phone].filter(Boolean).join(' · '))+'</small>';
  function list(arr,html,click){
@@ -36,7 +36,7 @@ export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,
    const q=val('query'),i=++seq;if(q.length<2){say('Digite pelo menos dois caracteres.');return}
    say('Pesquisando…');const out=[],failed=[];
    await Promise.all(['companies','contacts','proposals','notes'].map(async k=>{
-    try{let entity=['companies','contacts'].includes(k);let d=await api('consolidated',{list:entity?k:'records',...(entity?{}:{kind:k}),q,package:access().scope});
+    try{let entity=['companies','contacts'].includes(k);let d=await api('consolidated',{list:entity?k:'records',...(entity?{}:{kind:k,search_body:1}),q,package:access().scope});
     out.push(...d.items.slice(0,8).map(r=>({...r,entity:k})))}
     catch{failed.push(k)}
    }));
@@ -49,6 +49,54 @@ export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,
   bind('find',run);bind('save',async()=>{if(val('query').length<2)return;await persist({type:'query',title:val('query')});say('Busca salva na biblioteca.')});
   $('#query').focus();$('#query').onkeydown=e=>{if(e.key==='Enter')$('#find').click()};if(extra?.term)await run()
  }
+  async function recovery(extra,n){
+  say('Propostas perdidas, canceladas ou descartadas. Confira o motivo antes de retomar o contato.');
+  const d=await api('consolidated',{list:'records',kind:'proposals',package:access().scope,recovery:1,offset:extra?.offset||0});
+  if(n!==generation)return;
+  $('#body').innerHTML='<div class="jd-bar">'+btn('prev','Anterior')+num(d.total)+' propostas'+btn('next','Próxima')+btn('export','Exportar página CSV')+'</div><div id="list"></div>';
+  list(d.items,r=>'<span>'+E(r.status)+'</span><b>'+E(r.company_name||r.title)+'</b><small>'+E(r.title)+' · '+money(r.amount)+'</small>',r=>open(r.origin_area,'proposals',r.id));
+  $('#next').hidden=!d.has_more;$('#prev').hidden=!d.offset;
+  for(const k of ['next','prev'])bind(k,()=>mount('recovery',{offset:d.offset+(k==='next'?50:-50)}));
+  bind('export',()=>csv('propostas',[['Empresa','Título','Situação','Valor'],...d.items.map(r=>[r.company_name,r.title,r.status,r.amount])]))
+ }
+ function csv(name,rows){
+  const cell=v=>{let s=String(v??'');if(/^\s*[=+@-]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
+  saveFile(name+'.csv','\uFEFF'+rows.map(row=>row.map(cell).join(';')).join('\r\n'),'text/csv;charset=utf-8')
+ }
+ function parseCSV(text){
+  const arr=[],fields=['name','email','role','phone'],sep=text.split('\n')[0].includes(';')?';':',';
+  let cell='',line=[],quoted=false;
+  for(let i=0;i<=text.length;i++){
+   const c=text[i]??'\n';
+   if(c==='"'){if(quoted&&text[i+1]==='"'){cell+='"';i++}else quoted=!quoted}
+   else if(!quoted&&(c===sep||c==='\n')){line.push(cell.trim());cell='';if(c==='\n'){if(line.some(Boolean))arr.push(line);line=[]}}
+   else cell+=c
+  }
+  if(quoted||arr.shift()?.join(';').toLowerCase()!=='nome;email;cargo;telefone'||!arr.length||arr.length>50)throw Error('Use o modelo com até 50 linhas.');
+  return arr.map((row,i)=>{if(row.length!==4||!row[0]||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(row[1]))throw Error('Confira a linha '+(i+2));return Object.fromEntries(fields.map((k,j)=>[k,row[j]]))})
+ }
+ function transfer(extra,n){
+  const {company,source,name,contacts}=extra;
+  $('#body').innerHTML='<h3>'+E(name)+'</h3><div class="jd-bar">'+btn('csv','Baixar modelo CSV')+btn('out','Exportar contatos vinculados')+'<label>Arquivo CSV em UTF-8<input type="file" id="input" accept=".csv"></label></div><p>Importe até 50 contatos por vez. E-mails repetidos na empresa são ignorados. E-mails de outros cadastros exigem revisão.</p><div id="sample"></div>'+btn('accept','Confirmar importação',true);
+  const headers=['Nome','Email','Cargo','Telefone'];$('#accept').hidden=true;
+  bind('csv',()=>csv('modelo',[headers]));bind('out',()=>csv('contatos',[headers,...contacts.map(r=>[r.name,r.email,r.role,r.phone])]));
+  $('#input').onchange=async e=>{
+   $('#accept').hidden=true;$('#sample').innerHTML='';
+   try{
+    const file=e.target.files[0];if(!file)return;if(file.size>48000)throw Error('Arquivo maior que 48 KB.');
+    const data=parseCSV(await file.text());if(n!==generation||file!==$('#input').files[0])return;
+    $('#sample').innerHTML='<div class="table-wrap"><table>'+data.map(r=>'<tr>'+Object.values(r).map(v=>'<td>'+E(v)+'</td>').join('')+'</tr>').join('')+'</table></div>';
+    $('#accept').hidden=false;
+    bind('accept',async()=>{
+     if(!confirm('Vincular os contatos exibidos a '+name+'?'))return;
+     const result=await api('desk_import',{base:source},{company,rows:data});
+     if(n!==generation)return;
+     $('#accept').hidden=true;$('#input').disabled=true;say(result.inserted+' importados. '+result.skipped+' repetidos ignorados. Reabra a ficha para atualizar.')
+    })
+   }catch(e){say(e.message)}
+  }
+ }
+
  async function audit(extra,n){
   say('Últimas 100 ações registradas nesta conta.');
   const d=await api('desk_history');if(generation!==n)return;

@@ -485,3 +485,5 @@ dialog::backdrop{background:#10243b60;backdrop-filter:blur(2px)}
 .jd-grid section{padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--pale)}
 .jd-grid h3{margin-top:0}.jd-grid label,.jd-grid button{margin-top:7px}
 .jd-grid p{overflow-wrap:anywhere}#jd img{display:block;max-width:100%}#jd #query{min-width:0}#jd #audio{margin:10px 0}
+
+.jd-signal,.hx .jd-alarm{display:block;background:var(--wash);color:var(--accent);padding:8px 12px;font-size:12px;font-weight:600;border:0;border-radius:7px;margin:6px 0;overflow-wrap:anywhere;text-align:left}.jd-signal .ji{vertical-align:middle}#jd #sample{max-height:48vh;overflow:auto}
