@@ -174,3 +174,5 @@ footer{font-size:10px;padding:4px;color:#334d5b}footer a{color:#11624f;text-deco
 .hx summary{padding:9px 0;cursor:pointer;font-weight:600}
 #hx-profile{padding:7px 12px}#hx-profile .hx-stats>*{padding:7px 10px;font-size:12px}#hx-profile .hx-stats b{font-size:14px}
 @media(max-width:1080px){#workspace>header{flex-wrap:wrap;gap:7px}#workspace #global-search{order:4;flex:1 0 100%;justify-content:start}#workspace .area-title{margin-left:auto}.hx .hx-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.hx{padding:10px;overflow:auto}}
+
+.hx .hx-log{display:inline-flex;align-items:center;gap:5px;color:#425e72;font-size:11px}.hx .hx-log input{width:auto;height:auto}.hx .hx-actions a{display:inline-block}.hx td a{display:inline-block;margin:2px}.hx .hx-board select{min-width:0}

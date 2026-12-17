@@ -561,9 +561,10 @@ class handler(BaseHTTPRequestHandler):
    return items
   if mode=='home':
    totals=rows("SELECT kind,status,COUNT(*) n,SUM(amount) v FROM records WHERE "+area+" AND kind IN ('opportunities','proposals','invoices') GROUP BY kind,status",allowed)
+   counts=rows("SELECT SUM(due_date=%s) today,SUM(due_date<%s) late FROM records WHERE "+area+" AND kind IN ('tasks','notes') AND due_date<>'' AND "+active,[today,today]+allowed)[0]
    agenda=rows("SELECT base,id,kind,title,due_date,company_id FROM records WHERE "+area+" AND kind IN ('tasks','notes') AND due_date<>'' AND "+active+" ORDER BY due_date,id LIMIT 501",allowed)
    billing=rows("SELECT id,base,title,amount,due_date,status FROM records WHERE "+area+" AND kind='invoices' ORDER BY updated_at DESC LIMIT 100",allowed)
-   return send(billing=billing,totals=totals,agenda=label(agenda[:500]),more=len(agenda)>500,today=today)
+   return send(counts=counts,billing=billing,totals=totals,agenda=label(agenda[:500]),more=len(agenda)>500,today=today)
   if mode in ('sales','performance'):
    where="r.base IN ("+marks(allowed)+") AND r.kind IN ('opportunities','proposals')"
    args=allowed[:]
@@ -572,13 +573,15 @@ class handler(BaseHTTPRequestHandler):
     where+=" AND r.status NOT IN ('Arquivado','Perdido','Cancelado','Descartado','Importado','Concluído')"
     if q.get('q'):
      where+=" AND r.title LIKE %s";args.append('%'+clean(q['q'],100)+'%')
-   data=rows("SELECT r.id,r.base,r.kind,r.company_id,r.title,r.status,r.amount,r.due_date,o.stage,o.payload FROM records r LEFT JOIN record_operations o ON o.record_id=r.id AND o.base=r.base WHERE "+where+" ORDER BY (r.status='Contratado'),r.updated_at DESC,r.id LIMIT 2001",args)
+   position=pagination(q) if mode=='sales' else 0
+   page_size=150 if mode=='sales' else 2000
+   data=rows("SELECT r.id,r.base,r.kind,r.company_id,r.title,r.status,r.amount,r.due_date,o.stage,o.payload FROM records r LEFT JOIN record_operations o ON o.record_id=r.id AND o.base=r.base WHERE "+where+" ORDER BY (r.status='Contratado'),r.updated_at DESC,r.id LIMIT %s OFFSET %s",args+[page_size+1,position])
    products={(p['base'],p['id']):p['title'] for p in rows("SELECT base,id,title FROM records WHERE "+area+" AND kind='products'",allowed)}
    for r in data:
     blob=r.pop('payload');op=unpack(blob) if blob else {}
     r['product']=products.get((r['base'],op.get('product_id')),'')
    missing=rows("SELECT r.kind,r.status,COUNT(*) n,SUM(r.amount) v FROM records r LEFT JOIN record_operations o ON o.record_id=r.id AND o.base=r.base WHERE r.base IN ("+marks(allowed)+") AND r.kind IN ('proposals','opportunities') AND o.record_id IS NULL GROUP BY r.kind,r.status",allowed) if mode=='performance' else []
-   return send(items=label(data[:2000]),more=len(data)>2000,missing=missing)
+   return send(items=label(data[:page_size]),more=len(data)>page_size,missing=missing)
   if mode=='profile':
    ident=clean(q.get('id',''),64);require(ident,400,'Empresa obrigatória.')
    ids=company_members(c,source,ident)
@@ -621,8 +624,22 @@ class handler(BaseHTTPRequestHandler):
    return send(items=items[:50],more=len(items)>50)
   require(False,400,'Consulta inválida.')
 
- def product_catalog(self,c,user,base,query,body):
+ def product_catalog(self,c,user,base,query,body,internal=False):
   require(self.command=='GET',405,'Método inválido.')
+  if query.get('combined')=='1' and not internal:
+   merged={};linked=[]
+   for a in AREA_SOURCE:
+    if a not in user['bases']:continue
+    data=self.product_catalog(c,user,a,query,body,True)
+    for r in data['items']:
+     k=r['key'] if r['key']!='other' else r['id']
+     if k not in merged:merged[k]=dict(r,id=k,clients=set(),proposals=0,opportunities=0,contracted=0,origins={})
+     target=merged[k];target['origins'][a]=r['id']
+     for field in ['proposals','opportunities','contracted']:target[field]+=r[field]
+     target['clients'].update((AREA_SOURCE[a],ident) for ident in r['clients'])
+    for row in data['linked']:linked.append(dict(row,origin_area=a))
+   for r in merged.values():r['clients']=len(r['clients'])
+   return self.send(200,{'items':list(merged.values()),'linked':linked})
   keys={catalog_id(base,k):k for k,t,d in TERRASAN_PRODUCTS}
   titles={t.casefold():k for k,t,d in TERRASAN_PRODUCTS}
   order={k:n for n,(k,t,d) in enumerate(TERRASAN_PRODUCTS)}
@@ -644,8 +661,8 @@ class handler(BaseHTTPRequestHandler):
    if row['status']=='Contratado':
     if row['company_id']:clients[pid].add(row['company_id'])
     if row['kind']=='proposals':product['contracted']+=row['amount'] or 0
-   if selected==pid:linked.append(row)
-  for pid,r in lookup.items():r['clients']=len(clients[pid])
+   if selected==pid or (internal and product['key']!='other' and selected==product['key']):linked.append(row)
+  for pid,r in lookup.items():r['clients']=clients[pid] if internal else len(clients[pid])
   if linked:
    ids=list({r['company_id'] for r in linked if r['company_id']})
    companies={}
@@ -653,6 +670,7 @@ class handler(BaseHTTPRequestHandler):
     c.execute("SELECT id,name,legal_name FROM companies WHERE base=%s AND id IN ("+','.join(['%s']*len(ids))+")",[AREA_SOURCE.get(base,base)]+ids)
     companies={r['id']:r['name'] or r['legal_name'] for r in c.fetchall()}
    for r in linked:r['company_name']=companies.get(r['company_id'],'')
+  if internal:return {'items':items,'linked':linked}
   return self.send(200,{'items':items,'linked':linked})
 
  def records(self,c,user,base,query,body,part=None):

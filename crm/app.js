@@ -27,10 +27,10 @@ const hMetric=(k,v,page)=>'<button class="hx-kpi" data-hgo="'+page+'"><span>'+k+
 const hRows=(heads,arr)=>arr.length?table(heads,arr.map(r=>'<tr>'+r.map(v=>'<td>'+v+'</td>').join('')+'</tr>')):'<p class="hx-empty">Nenhum registro nesta seleção.</p>';
 const hNav={home:'Visão geral',sales:'Funil',performance:'Resultados',radar:'Radar',map:'Mapa',files:'Documentos',assistant:'Assistente',communication:'Comunicação'};
 function hHeader(){
- const el=$('#area-name');el.textContent=!scopeArea&&['hub','companies','contacts','proposals','tickets','tasks','opportunities','notes'].includes(view)&&!current?'Todas as áreas':hName(base);
+ const el=$('#area-name');el.textContent=!scopeArea&&['hub','products','companies','contacts','proposals','tickets','tasks','opportunities','notes'].includes(view)&&!current?'Todas as áreas':hName(base);
 }
 function hReset(a){base=a;current=null;returnTo=null;agendaReturn=null;listScroll=null;search='';stateFilter='';ownerFilter='';offset=0;recordFilters={};unlinkedOnly=false;companyScope='clean';contactLetter='';productFocus='';productSearch='';}
-function hOpen(page='home',filters={}){hubPage=page;hubFilter=filters;view='hub';entityRoute();return render()}
+function hOpen(page='home',filters={}){current=null;hubPage=page;hubFilter=filters;view='hub';entityRoute();return render()}
 function hSelect(){return '<select id="hx-area" aria-label="Filtrar área"><option value="">Todas as áreas</option>'+hAreas().map(a=>'<option value="'+esc(a)+'" '+(a===scopeArea?'selected':'')+'>'+esc(hName(a))+'</option>').join('')+'</select>'}
 function hShell(){
  $('#content').innerHTML='<div class="hx"><div class="hx-nav">'+Object.entries(hNav).map(([k,t])=>'<button data-hgo="'+k+'" aria-pressed="'+(hubPage===k)+'">'+t+'</button>').join('')+'</div><div class="hx-head"><h2>'+esc(hNav[hubPage]||({billing:'Faturamento',agenda:'Agenda consolidada',directory:'Empresas',search:'Busca geral'}[hubPage]||'Jarvis'))+'</h2>'+hSelect()+'</div><div id="hx-body" aria-live="polite"><p>Consultando…</p></div></div>';
@@ -48,8 +48,8 @@ function hHome(d){
  const sum=(kind,test,key='n')=>d.totals.filter(r=>r.kind===kind&&test(r.status)).reduce((n,r)=>n+Number(r[key]||0),0),active=s=>!hClosed.includes(s);
  if(hubPage==='billing')return '<p>Faturamento registrado manualmente. Somente lançamentos concluídos entram no total.</p>'+hBtn('Registrar faturamento','invoice')+hRows(['Data','Descrição','Área','Valor','Situação'],d.billing.map(r=>[hDay(r.due_date),hRecord({...r,kind:'invoices'}),esc(hName(r.base)),money(r.amount),esc(r.status)]));
  if(hubPage==='agenda')return hAgenda(d,true);
- const count=fn=>num(d.agenda.filter(fn).length)+(d.more?'+':'');
- return '<div class="hx-stats">'+hMetric('Hoje',count(r=>r.due_date===d.today),'agenda')+hMetric('Atrasados',count(r=>r.due_date<d.today),'late')+hMetric('Propostas em aberto',num(sum('proposals',active)),'sales')+hMetric('Oportunidades',num(sum('opportunities',active)),'sales')+'</div>'+
+
+ return '<div class="hx-stats">'+hMetric('Hoje',num(d.counts?.today??d.agenda.filter(r=>r.due_date===d.today).length),'agenda')+hMetric('Atrasados',num(d.counts?.late??d.agenda.filter(r=>r.due_date<d.today).length),'late')+hMetric('Propostas em aberto',num(sum('proposals',active)),'sales')+hMetric('Oportunidades',num(sum('opportunities',active)),'sales')+'</div>'+
  '<div class="hx-stats hx-3">'+hMetric('Faturamento lançado',money(sum('invoices',s=>s==='Concluído','v')),'billing')+hMetric('Contratos em propostas',money(sum('proposals',s=>s==='Contratado','v')),'performance')+hMetric('Previsão bruta em propostas',money(sum('proposals',active,'v')),'sales')+'</div>'+
  '<div class="hx-actions"><b>Sem relato recente</b>'+[30,60,90].map(n=>hBtn(n+' dias','days',n)).join('')+hGo('Consultar empresas','directory')+hBtn('Nova proposta','new','proposals')+'</div>'+hAgenda(d,false)+
  '<details><summary>Áreas de trabalho · '+hAreas().length+'</summary><div class="hx-actions">'+hAreas().map(a=>hBtn(hName(a),'work',a)).join('')+'</div></details>'
@@ -64,6 +64,7 @@ function hSales(d){
   for(const r of d.items){const k=r.product||'Sem produto vinculado',v=groups.get(k)||[0,0,0,0];v[r.kind==='proposals'?0:1]++;if(r.kind==='proposals'&&r.status==='Contratado'){v[2]++;v[3]+=Number(r.amount)}groups.set(k,v)}
   return s+'<p>Registros agrupados por produto. Os registros antigos sem vínculo ficam separados.</p>'+hRows(['Produto','Propostas','Oportunidades','Contratos','Valor contratado'],[...groups].map(([k,v])=>[esc(k),...v.slice(0,3),money(v[3])]))
  }
+ s='<div class="hx-actions">'+(Number(hubFilter.offset)?hBtn('Anterior','page','-150'):'')+'Página '+(1+Number(hubFilter.offset||0)/150)+' · valores desta página'+(d.more?hBtn('Próxima','page','150'):'')+'</div>';
  return '<form id="hx-search"><input name="q" placeholder="Buscar por título" aria-label="Título" value="'+esc(hubFilter.q)+'"><button>Buscar</button>'+hBtn('Nova oportunidade','new','opportunities')+hBtn('Nova proposta','new','proposals')+'</form>'+s+'<div class="hx-board">'+hSteps.map((stage,i)=>{
  const rows=d.items.filter(r=>hStep(r)===stage);
  return '<section data-drop="'+i+'"><b>'+stage+' · '+rows.length+'</b><small>'+money(rows.reduce((v,r)=>v+Number(r.amount||0),0))+'</small>'+rows.map(r=>'<article draggable="true" data-drag="'+esc(r.id)+'">'+hRecord(r)+'<small>'+esc(r.company_name||r.product||hName(r.base))+'</small>'+money(r.amount)+'<select data-move="'+esc(r.id)+'" aria-label="Etapa de '+esc(r.title)+'">'+hSteps.map((t,j)=>'<option value="'+j+'" '+(j===i?'selected':'')+'>'+t+'</option>').join('')+'</select></article>').join('')+'</section>'
@@ -107,11 +108,14 @@ function hFiles(d){
  '<h3>Vencimentos em aberto</h3>'+hRows(['Prazo','Alerta','Empresa'],d.alerts.map(r=>[hDay(r.due_date),hRecord({...r,kind:'tasks'}),r.company_id?hCompany(r):'—']))+
  '<h3>Arquivos'+(d.more?' · 1.000 mais recentes':'')+'</h3><div id="hx-files">'+hRows(['Arquivo','Empresa','Data','Área'],d.items.map(r=>[hBtn(r.filename,'file',r.id),r.company_id?hCompany(r):'—',hDay(r.created_at),esc(hName(r.base))]))+'</div>'
 }
-function hChannels(r){
+function hLogOption(){
+ return '<label class="hx-log"><input id="hx-log" type="checkbox"> Registrar a abertura do canal como tentativa de contato</label>'
+}
+function hChannels(r,company='',a=base,person=''){
  const phone=String(r.phone||'').split(/[|;,]/)[0].replace(/\D/g,'').replace(/^0/,'');
  const wa=[10,11].includes(phone.length)?'55'+phone:phone;
  const email=(r.email||'').split(/[|;, ]/)[0];
- return [['WhatsApp',/^\d{10,15}$/.test(wa)?'https://wa.me/'+wa:''],['Telefonema',/^\d{8,15}$/.test(phone)?'tel:'+phone:''],['E-mail',/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)?'mailto:'+encodeURIComponent(email):'']].filter(x=>x[1]).map(([name,url])=>'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer" data-contact-log="'+name+'">'+name+'</a>').join(' ')
+ return [['WhatsApp',/^\d{10,15}$/.test(wa)?'https://wa.me/'+wa:''],['Telefonema',/^\d{8,15}$/.test(phone)?'tel:'+phone:''],['E-mail',/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)?'mailto:'+encodeURIComponent(email):'']].filter(x=>x[1]).map(([name,url])=>'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer" data-contact-log="'+name+'" data-log-company="'+esc(company)+'" data-log-base="'+esc(a)+'" data-log-person="'+esc(person)+'">'+name+'</a>').join(' ')
 }
 async function hSearch(request){
  const term=hubFilter.q||'',type=hubFilter.type||'companies';
@@ -123,8 +127,8 @@ async function hSearch(request){
  }))).flat();
  if(request!==renderSequence)return;
  hubData={items:results};
- $('#hx-body').innerHTML='<form id="hx-search"><select name="type">'+['companies','contacts','proposals'].map(k=>'<option value="'+k+'" '+(type===k?'selected':'')+'>'+names[k]+'</option>').join('')+'</select><input required name="q" placeholder="Nome, e-mail ou telefone" value="'+esc(term)+'"><button>Buscar</button></form><p>Até 50 resultados por origem. O canal abre no aplicativo correspondente. Registre o resultado após o contato.</p>'+
- (term?hRows(['Cadastro','Origem','Canais',''],results.map((r,i)=>[type==='proposals'?hRecord(r):type==='companies'?hCompany(r):hBtn(r.name||'Contato','contact',r.id,hOrigin(r)),esc(hName(r.base)),hChannels(r),type==='companies'?hBtn('Registrar contato','log',i):''])):'')
+ $('#hx-body').innerHTML='<form id="hx-search"><select name="type">'+['companies','contacts','proposals'].map(k=>'<option value="'+k+'" '+(type===k?'selected':'')+'>'+names[k]+'</option>').join('')+'</select><input required name="q" placeholder="Nome, e-mail ou telefone" value="'+esc(term)+'"><button>Buscar</button></form><p>Até 50 resultados por origem. O canal abre no aplicativo correspondente. Registre o resultado após o contato.</p>'+hLogOption()+
+ (term?hRows(['Cadastro','Origem','Canais',''],results.map((r,i)=>[type==='proposals'?hRecord(r):type==='companies'?hCompany(r):hBtn(r.name||'Contato','contact',r.id,hOrigin(r)),esc(hName(r.base)),hChannels(r,type==='companies'?r.id:r.companies?.length===1?r.companies[0].id:'',r.base,type==='contacts'?r.id:''),type==='companies'?hBtn('Registrar contato','log',i):''])):'')
 }
 function hAssistant(){
  return '<p>Pesquisa em português nos cadastros do grupo. Informe setor, estado e período sem atendimento.</p><form id="hx-ask"><input name="question" required size="58" placeholder="Construtoras de São Paulo sem contato há 6 meses"><button>Pesquisar</button></form><div class="hx-actions">'+['Construtoras de São Paulo sem contato há 6 meses','Empresas no RJ sem contato há 30 dias','Agenda de hoje','Propostas em aberto'].map(x=>hBtn(x,'ask',x)).join('')+'</div><p>Para resumir os relatos e preparar uma abordagem, abra a ficha da empresa.</p>'
@@ -180,7 +184,7 @@ async function hProfile(r,request){
  const people=contacts.filter(x=>/diret|presiden|sóci|soci[oa]|gerent|ceo|propriet|compras|coordenad/i.test(x.role||''));
  const suggest=next?'Retomar o compromisso de '+hDay(next.due_date)+'.':open.length?'Confirmar o andamento de “'+open[0].title+'”.':last?'Confirmar se as prioridades do último atendimento continuam válidas.':'Identificar o responsável e entender a necessidade da empresa.';
  target.innerHTML='<div class="hx-stats hx-3"><div>Último relato<b>'+hDay(last?.day)+'</b>'+esc(last?.title)+'</div><div>Próxima pendência<b>'+hDay(next?.due_date)+'</b>'+esc(next?.title)+'</div><div>Potencial comercial<b>'+(open.length?open.length+' em aberto':'A avaliar')+'</b>'+esc(ideas.join(' · '))+'</div></div>'+
- '<div class="hx-actions">'+hChannels(r)+hBtn('Registrar contato','note')+hBtn('Nova proposta','proposal')+hBtn('Resumo dos relatos','summary')+hBtn('Vencimento','expiry',r.id)+'</div><details><summary>Relacionamento e oportunidades</summary><p>'+esc(suggest)+'</p><p>Produtos contratados · '+esc([...titles].join(' · ')||'Nenhum vínculo identificado')+'</p><h4>Possíveis decisores pelo cargo</h4>'+hRows(['Pessoa','Cargo','Canais'],people.map(x=>[esc(x.name),esc(x.role),hChannels(x)]))+'<p>Últimos 100 registros comerciais e 40 relatos das áreas desta base.</p>'+hRows(['Data','Relato','Origem'],d.history.map(x=>[hDay(x.day),hRecord({...x,kind:'notes'}),esc(hName(x.base))]))+hRows(['Negócio','Situação','Produto'],d.sales.map(x=>[hRecord(x),esc(x.status),esc(x.product)]))+'</details>';
+ '<div class="hx-actions">'+hChannels(r,r.id)+hBtn('Registrar contato','note')+hBtn('Nova proposta','proposal')+hBtn('Resumo dos relatos','summary')+hBtn('Vencimento','expiry',r.id)+'</div>'+hLogOption()+'<details><summary>Relacionamento e oportunidades</summary><p>'+esc(suggest)+'</p><p>Produtos contratados · '+esc([...titles].join(' · ')||'Nenhum vínculo identificado')+'</p><h4>Possíveis decisores pelo cargo</h4>'+hRows(['Pessoa','Cargo','Canais'],people.map(x=>[esc(x.name),esc(x.role),hChannels(x,r.id,base,x.id)]))+'<p>Últimos 100 registros comerciais e 40 relatos das áreas desta base.</p>'+hRows(['Data','Relato','Origem'],d.history.map(x=>[hDay(x.day),hRecord({...x,kind:'notes'}),esc(hName(x.base))]))+hRows(['Negócio','Situação','Produto'],d.sales.map(x=>[hRecord(x),esc(x.status),esc(x.product)]))+'</details>';
  d.suggest=suggest;d.ideas=ideas;
  }catch(e){if(request===renderSequence)target.textContent='Resumo indisponível. '+e.message}
 }
@@ -207,6 +211,7 @@ function hPDF(r){
 
 async function hAction(b){
  const x=b.dataset;
+ if(x.hsalearea){base=x.hsalearea;$('#modal').close();if(x.hkind==='products')return openRecord(x.hsku,'products');return editRecord({operation:{product_id:x.hsku}},x.hkind)}
  if(x.hall){scopeArea='';$('#modal').close();return hOpen()}
  if(x.hcreatearea){base=x.hcreatearea;$('#modal').close();if(view==='companies'||view==='contacts')return editEntity();return editRecord({},view)}
  if(x.hgo==='home'&&$('#modal').open)$('#modal').close();if(x.hgo)return x.hgo==='late'?hOpen('agenda',{period:'late'}):hOpen(x.hgo);
@@ -254,6 +259,17 @@ if(typeof document!=='undefined'){
   e.preventDefault();hOpen(hubPage,Object.fromEntries(new FormData(e.target)))
  });
  document.addEventListener('input',e=>{if(e.target.id==='hx-filename')document.querySelectorAll('#hx-files tbody tr').forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(e.target.value.toLowerCase()))});
+ document.addEventListener('click',async e=>{
+  const link=e.target.closest('a[data-contact-log]');if(!link||!$('#hx-log')?.checked)return;
+  const {contactLog,logCompany,logBase,logPerson}=link.dataset;
+  if(!logCompany)return notice('Selecione uma empresa vinculada para registrar o contato.');
+  if(link.dataset.busy)return;link.dataset.busy='1';
+  try{
+   await api('records',{base:logBase,kind:'notes'},{title:'Tentativa de contato',company_id:logCompany,status:'Concluído',body:'Abertura do canal '+contactLog+' no Jarvis. Envio e atendimento não confirmados.',operation:{assignee_id:user.id,contact_method:contactLog,contact_id:logPerson||'',activity_date:localDay()}});
+   notice('Tentativa registrada na empresa.');
+   if(view==='companies'&&current?.id===logCompany&&base===logBase)await detail(logCompany)
+  }catch(err){notice(err.message)}finally{delete link.dataset.busy}
+ });
  document.addEventListener('dragstart',e=>{const a=e.target.closest('[data-drag]');if(a)e.dataTransfer.setData('application/x-jarvis',a.dataset.drag)});
  document.addEventListener('dragover',e=>{if(e.target.closest('[data-drop]'))e.preventDefault()});
  document.addEventListener('drop',e=>{const t=e.target.closest('[data-drop]');if(t){e.preventDefault();hMove(e.dataTransfer.getData('application/x-jarvis'),t.dataset.drop).catch(err=>notice(err.message))}});
@@ -534,7 +550,7 @@ function drawCatalog(){
  }).join('')||'<p>Nenhum produto encontrado.</p>';
 }
 async function productPanel(request){
- const d=await api('product_catalog',{product:productFocus});
+ const d=await api('product_catalog',{product:productFocus,combined:!scopeArea&&master()?1:0});
  if(request!==renderSequence)return;
  productData=d;
  const head=title(names.products)+'<div class="pc">';
@@ -544,10 +560,10 @@ async function productPanel(request){
   $('#content').innerHTML=head+'<div class="pc-top"><strong>Grupo Terrasan</strong><input type="search" id="product-query" aria-label="Buscar produto" placeholder="Buscar produto" value="'+esc(productSearch)+'">'+(writable()?'<button data-action="new-record">Novo produto</button>':'')+'</div><div id="product-grid"></div></div>';
   $('#product-query').oninput=e=>{productSearch=e.target.value;drawCatalog()};drawCatalog();return;
  }
- const controls=writable()?'<button data-sale="proposals">Nova proposta</button><button data-sale="opportunities">Nova oportunidade</button><button data-record="'+esc(p.id)+'" data-kind="products">Ficha do produto</button>':'';
+ const controls=writable()?'<button data-sale="proposals">Nova proposta</button><button data-sale="opportunities">Nova oportunidade</button><button '+(p.origins?'data-sale="products"':'data-record="'+esc(p.id)+'" data-kind="products"')+'>Ficha do produto</button>':'';
  const metrics=[['Clientes',num(p.clients)],['Propostas',num(p.proposals)],['Oportunidades',num(p.opportunities)],['Valor contratado',money(p.contracted)]];
- const linked=d.linked.map(r=>'<tr><td>'+esc(r.company_name||'—')+'</td><td><button class="link" data-record="'+esc(r.id)+'" data-kind="'+esc(r.kind)+'">'+esc(r.title)+'</button></td><td>'+esc(r.kind==='proposals'?'Proposta':'Oportunidade')+'</td><td>'+esc(r.status)+'</td><td>'+esc(r.kind==='proposals'?money(r.amount):'—')+'</td></tr>');
- $('#content').innerHTML=head+'<div class="pc-top"><button data-catalog="back">‹ Todos os produtos</button>'+controls+'</div><h2>'+productIcon(p.key)+esc(p.title)+'</h2><p>'+esc(p.body||'')+'</p><div class="pc-metrics">'+metrics.map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('')+'</div><p class="muted">Clientes com contratação nesta área. O valor soma as propostas contratadas vinculadas ao produto.</p>'+(linked.length?table(['Empresa','Registro','Tipo','Situação','Valor'],linked):'<p class="body-pad">Nenhuma proposta ou oportunidade vinculada nesta área.</p>')+'</div>';
+ const linked=d.linked.map(r=>'<tr '+hSource(r)+'><td>'+esc(r.company_name||'—')+'</td><td><button class="link" data-record="'+esc(r.id)+'" data-kind="'+esc(r.kind)+'">'+esc(r.title)+'</button></td><td>'+esc(r.kind==='proposals'?'Proposta':'Oportunidade')+'</td><td>'+esc(r.status)+'</td><td>'+esc(r.kind==='proposals'?money(r.amount):'—')+'</td></tr>');
+ $('#content').innerHTML=head+'<div class="pc-top"><button data-catalog="back">‹ Todos os produtos</button>'+controls+'</div><h2>'+productIcon(p.key)+esc(p.title)+'</h2><p>'+esc(p.body||'')+'</p><div class="pc-metrics">'+metrics.map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('')+'</div><p class="muted">Clientes com contratação na seleção atual. O valor soma as propostas contratadas vinculadas ao produto.</p>'+(linked.length?table(['Empresa','Registro','Tipo','Situação','Valor'],linked):'<p class="body-pad">Nenhuma proposta ou oportunidade vinculada nesta seleção.</p>')+'</div>';
 }
 
 async function listRecords(request){if(view==='tasks'&&agendaMode==='calendar')return await showAgendaCalendar(request);const d=await hList('records',{kind:view,q:search,offset,...recordFilters,...(view==='tasks'?{agenda:'1'}:{})});if(request!==renderSequence)return;records=d.items;offset=d.offset;const showAmount=['products','proposals'].includes(view);$('#content').innerHTML=title(view==='tasks'?agendaTitle():names[view])+(view==='tasks'?agendaShortcuts():'')+`<div class="toolbar record-tools">${view==="tasks"?'<button data-agenda="all">Todos</button><button data-agenda-view="calendar">Calendário</button>':''}${view==='tasks'?'':'<button type="button" data-expand="record-filter">Buscar</button>'}${view==='proposals'?'<button data-view="pipeline">Pipe-Line</button>':''}${returnTo?'<button data-action="back">Voltar à empresa</button>':''}${writable()?`<button data-action="new-record">${({products:"Novo",tickets:"Novo Chamado",tasks:"Nova tarefa"})[view]||"Novo registro"}</button>`:''}${view==='tickets'&&master()?'<button type="button" data-op="tickets-by-owner">Chamados por responsável (Master)</button>':''}<form id="record-filter" ${view==="tasks"||(!search&&!Object.keys(recordFilters).length)?"hidden":""}><input name="q" aria-label="Buscar no título" placeholder="Buscar no título" value="${esc(search)}">${recordFilterFields()}<button type="button" data-op="filter-operator" ${view==="tasks"?"hidden":""}>${recordFilters.assignee_id?'Responsável selecionado':'Todos os responsáveis'}</button><button type="button" data-op="export-page" ${view==="tasks"?"hidden":""}>Exportar esta página</button><button>Buscar</button><button type="button" data-action="clear">Limpar</button></form></div>`+(view==='tasks'&&!records.length?'<p class="body-pad muted">Nenhum compromisso para os filtros selecionados.</p>':table(['Título','Empresa',...(view==='tasks'?['Contato','Telefone']:[]),'Responsável','Situação','Prazo',...(showAmount?['Valor']:[])],records.map(r=>`<tr ${hSource(r)}><td>${view==='tasks'&&r.company_id?`<button class="link" data-agenda-company="${esc(r.company_id)}">${esc(r.title)}</button> <button data-record="${esc(r.id)}" data-kind="${esc(r.kind)}">Detalhes</button>`:`<button class="link" data-record="${esc(r.id)}" data-kind="${esc(r.kind||view)}">${esc(r.title)}</button>`}</td><td>${r.company_id?`<button class="link" ${view==='tasks'?'data-agenda-company':'data-linked="companies" data-linked-id'}="${esc(r.company_id)}">${esc(r.company_name||r.company_id)}</button>`:'—'}</td>${view==='tasks'?`<td>${esc(r.contact_name||'—')}</td><td>${esc(r.phone||'—')}</td>`:''}<td>${esc(r.assignee_name||'—')}</td><td>${esc(r.status)}</td><td>${esc(r.due_date||'—')} ${esc(r.operation?.start_time||'')}</td>${showAmount?`<td>${r.kind==='products'&&r.status==='Importado'&&!Number(r.amount)?'Não informado':money(r.amount)}</td>`:''}</tr>`))+paginationControls(d));$('#record-filter').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);search=f.get('q');readRecordFilters(f);if(view==='tasks'){agendaLabel='Período definido';if(recordFilters.status)delete recordFilters.only_open;}offset=0;render();};}
@@ -566,7 +582,9 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
  const rowArea=b.dataset.origin||b.closest?.('tr[data-origin]')?.dataset?.origin;if(rowArea&&bases[rowArea])base=rowArea;
  if(b.dataset.scope){companyScope=b.dataset.scope;offset=0;await render();return}
  if(b.dataset.product||b.dataset.catalog){productFocus=b.dataset.product||'';await render();return}
- if(b.dataset.sale&&productFocus){editRecord({operation:{product_id:productFocus}},b.dataset.sale);return}
+ if(b.dataset.sale&&productFocus){const p=productData?.items.find(r=>r.id===productFocus);
+ if(p?.origins){modal('Origem do produto','<div class="hx">'+Object.entries(p.origins).map(([a,id])=>hBtn(hName(a),'salearea',a,hAttr('sku',id)+hAttr('kind',b.dataset.sale))).join(' ')+'</div>');return}
+ editRecord({operation:{product_id:productFocus}},b.dataset.sale);return}
  if(b.dataset.view){if(scopeArea)base=scopeArea;productFocus='';productSearch='';companyScope='clean';contactLetter='';agendaReturn=null;agendaMode='list';groupFilterName='';returnTo=null;listScroll=null;view=b.dataset.view;offset=0;search='';stateFilter='';unlinkedOnly=false;ownerFilter='';recordFilters={};current=null;if(view==='tasks')openAgenda();if(b.dataset.channel)recordFilters.canal=b.dataset.channel;await render();}
  if(b.dataset.id){listScroll=window.scrollY;await detail(b.dataset.id);}
  if(b.dataset.agendaCompany){agendaReturn={offset,search,filters:{...recordFilters},scroll:window.scrollY,label:agendaLabel};returnTo=null;view='companies';buildMenu();await detail(b.dataset.agendaCompany);return}
