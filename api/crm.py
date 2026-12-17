@@ -60,6 +60,28 @@ def verify_password(password,encoded):
   algo,n,salt,digest=encoded.split('$')
   return algo=='pbkdf2' and hmac.compare_digest(hashlib.pbkdf2_hmac('sha256',password.encode(),bytes.fromhex(salt),int(n)).hex(),digest)
  except (ValueError,TypeError):return False
+def social_url(network,value):
+ import re
+ value=clean(value,512)
+ if not value:return ''
+ instagram=network=='instagram'
+ domain='instagram.com' if instagram else 'linkedin.com'
+ if instagram and re.fullmatch(r'@?[A-Za-z0-9_.]{1,30}',value) and not value.lower().endswith('instagram.com'):
+  value='https://www.instagram.com/'+value.lstrip('@')
+ if '://' not in value:value='https://'+value
+ try:
+  u=urlparse(value)
+  good=u.scheme=='https' and u.netloc.lower() in (domain,'www.'+domain,'br.'+domain,'m.'+domain) and not u.params
+ except ValueError:good=False
+ require(good,400,'Use o endereço HTTPS do perfil de '+network+'.')
+ path=u.path.strip('/')
+ if instagram:
+  good=re.fullmatch(r'[a-zA-Z0-9_](?:[a-zA-Z0-9_.]{0,28}[a-zA-Z0-9_])?',path) and '..' not in path and path.lower() not in ('p','explore','direct','accounts','reel','reels','stories','share')
+ else:
+  good=re.fullmatch(r'(in|company|school|showcase)/([\w-]|%[A-Fa-f0-9]{2}){1,240}',path)
+ require(good,400,'Informe o perfil, não uma publicação de '+network+'.')
+ return 'https://www.'+domain+'/'+path+'/'
+
 def valid_linkedin_url(value):
  raw=str(value or '')
  if not raw.strip() or '\\' in raw or any(ord(ch)<0x20 or ord(ch)==0x7f for ch in raw):return ''
@@ -308,6 +330,7 @@ class handler(BaseHTTPRequestHandler):
        if r['found'] is None:dangling+=1
        else:links.add((families[src,r['company_id']][0],src,r['contact_id']))
      return self.send(200,{'digest':hashlib.sha256(json.dumps(summary,separators=(',',':')).encode()).hexdigest(),'members':seen,'groups':len(set(g[0] for g in families.values())),'links':len(links),'missing_contacts':dangling})
+    if action=='social':return self.social(c,user,body)
     if action=='desk_import':
      require(self.command=='POST' and is_current_master(user),403,'Restrito.')
      src=AREA_SOURCE.get(base,base)
@@ -415,6 +438,89 @@ class handler(BaseHTTPRequestHandler):
  def cookie(self,token,age=28800):
   secure='' if os.environ.get('CRM_LOCAL')=='1' else '; Secure'
   return f'jarvis_session={token}; Path=/api/crm; HttpOnly; SameSite=Strict; Max-Age={age}'+secure
+ def social(self,c,user,body):
+  import re,http.client
+  from urllib.parse import urlencode,quote
+  require(self.command=='POST' and is_current_master(user),403,'Restrito ao titular.')
+  uid=str(user['id'])
+  config=json.loads(os.environ.get('JARVIS_SOCIAL_ACCOUNTS','{}')).get(uid,{})
+  action=clean(body.get('op',''),40)
+  def configured(k):
+   cfg=config.get(k) or {}
+   return bool(cfg.get('token') and cfg.get('account') and cfg.get('label'))
+  if action=='status':
+   return self.send(200,{'accounts':{k:{'connected':configured(k),'name':config[k]['label'] if configured(k) else ''} for k in ('instagram','linkedin')}})
+  net=clean(body.get('net',''),20)
+  require(net in ('instagram','linkedin') and configured(net),409,'Conta não configurada no Jarvis.')
+  cfg=config[net];ig=net=='instagram';account=cfg['account']
+  require(isinstance(account,str) and (re.fullmatch(r'[0-9]+',account) if ig else re.fullmatch(r'urn:li:(person|organization):[A-Za-z0-9_-]+',account)),409,'Confira a conta configurada.')
+  def graph(path,data=None):
+   con=http.client.HTTPSConnection('graph.instagram.com' if ig else 'api.linkedin.com',timeout=8)
+   headers={'Authorization':'Bearer '+cfg['token'],'Accept':'application/json'}
+   if not ig:headers.update({'LinkedIn-Version':cfg.get('version','202609'),'X-Restli-Protocol-Version':'2.0.0'})
+   content=None
+   if data is not None:
+    content=json.dumps(data).encode()
+    headers['Content-Type']='application/json'
+   try:
+    con.request('GET' if data is None else 'POST',('/'+cfg.get('version','v27.0')+'/' if ig else '/rest/')+path,body=content,headers=headers)
+    res=con.getresponse();raw=res.read(1200000)
+    require(200<=res.status<300,502,'A rede não confirmou a operação. Confira permissões, conteúdo e conta antes de tentar novamente.')
+    return json.loads(raw) if raw else {'id':res.getheader('x-restli-id')}
+   except (OSError,http.client.HTTPException,ValueError):raise APIError(502,'Sem confirmação da rede. Verifique a publicação antes de repetir.')
+   finally:con.close()
+  def numeric(v):
+   require(isinstance(v,str) and re.fullmatch('[0-9]{1,64}',v),400,'ID inválido.')
+   return v
+  def postid(v):
+   if ig:return numeric(v)
+   require(isinstance(v,str) and re.fullmatch('urn:li:(share|ugcPost|activity):[0-9]+',v),400,'ID inválido.')
+   return quote(v,safe='')
+  if action=='feed':
+   resp=graph(account+'/media?fields=id,caption,permalink,timestamp&limit=20') if ig else graph('posts?q=author&author='+quote(account,safe='')+'&count=20&sortBy=LAST_MODIFIED')
+   items=[dict(id=p['id'],text=p.get('caption') or p.get('commentary') or 'Publicação sem texto',date=p.get('timestamp') or p.get('createdAt')) for p in resp.get('data' if ig else 'elements',[])]
+   return self.send(200,{'items':items})
+  if action=='comments':
+   p=postid(body.get('post'))
+   response=graph(p+'/comments?fields=id,text,username,timestamp&limit=30' if ig else 'socialActions/'+p+'/comments?count=30')
+   return self.send(200,{'items':[dict(id=v.get('id'),name=v.get('username') or v.get('actor'),text=v.get('text') if ig else (v.get('message') or {}).get('text')) for v in response.get('data' if ig else 'elements',[])]})
+  if action=='inbox' and ig:
+   response=graph(account+'/conversations?platform=instagram&fields=id,participants,messages.limit(5){message,from,created_time}&limit=15')
+   return self.send(200,{'items':[{'name':m.get('from',{}).get('username'),'text':m.get('message'),'date':m.get('created_time')} for v in response.get('data',[]) for m in v.get('messages',{}).get('data',[])]})
+  require(action in ('publish','reply') and body.get('confirmed') is True and body.get('label')==cfg['label'],400,'Revise o destino e confirme a operação.')
+  text=clean(body.get('text',''),1000 if action=='reply' else (2200 if ig else 3000))
+  require(text,400,'Texto obrigatório.')
+  image=clean(body.get('image',''),1600)
+  if ig and action=='publish':
+   parsed=urlparse(image)
+   require(parsed.scheme=='https' and parsed.hostname and not parsed.username and not parsed.password and parsed.path.lower().endswith(('.jpg','.jpeg')),400,'Use uma imagem JPEG pública em HTTPS.')
+  if action=='reply':
+   target=postid(body.get('post'))
+   if ig:numeric(body.get('comment'))
+  stamp=datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+  token=hashlib.sha256(json.dumps([uid,account,action,stamp,text,image if ig else '',body.get('post'),body.get('comment')]).encode()).hexdigest()
+  ident=str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis/social/'+token))
+  try:
+   c.execute("INSERT INTO records(id,base,kind,title,status,body,created_by) VALUES(%s,'jarvis_social','social_send',%s,'pending','',%s)",(ident,net,uid))
+  except pymysql.err.IntegrityError:raise APIError(409,'Este conteúdo já foi processado hoje. Confira a rede antes de tentar de novo.')
+  if action=='reply':
+   reply=graph(body['comment']+'/replies',{'message':text}) if ig else graph('socialActions/'+target+'/comments',{'actor':account,'object':body['post'],'message':{'text':text}})
+  elif ig:
+   container=graph(account+'/media',{'image_url':image,'caption':text})
+   media=numeric(container.get('id'))
+   import time as clock
+   for attempt in range(4):
+    state=graph(media+'?fields=status_code').get('status_code')
+    if state!='IN_PROGRESS':break
+    clock.sleep(1)
+   require(state=='FINISHED',502,'Imagem não ficou pronta. Nada foi publicado.')
+   reply=graph(account+'/media_publish',{'creation_id':media})
+  else:
+   reply=graph('posts',{'author':account,'commentary':text,'visibility':'PUBLIC','distribution':{'feedDistribution':'MAIN_FEED','targetEntities':[],'thirdPartyDistributionChannels':[]},'lifecycleState':'PUBLISHED','isReshareDisabledByAuthor':False})
+  require(reply.get('id'),502,'Não houve confirmação com identificador. Verifique a rede.')
+  c.execute("UPDATE records SET status='sent',body=%s WHERE id=%s AND base='jarvis_social'",(str(reply['id']),ident))
+  self.audit(c,user,'social_'+action,ident)
+  return self.send(200,{'ok':True,'id':reply['id']})
  def audit(self,c,user,action,entity):c.execute('INSERT INTO audit_log(user_id,action,entity) VALUES(%s,%s,%s)',(user['id'],action,entity[:100]))
  def users(self,c,user,body):
   require(self.command=='GET',403,'Acesso exclusivo do master. Novas contas estão suspensas.')
@@ -449,6 +555,7 @@ class handler(BaseHTTPRequestHandler):
      for contact in row['contacts']:
       contact_details=unpack(contact.pop('payload'))
       contact['phone2']=contact_details.get('telefone_2','')
+      contact['instagram']=contact_details.get('instagram','')
       contact['linkedin']=valid_linkedin_url(contact_details.get('linkedin',''))
       contact['contato_comercial']=str(contact_details.get('contato_comercial') or '').strip()
       contact['validacao']=str(contact_details.get('validacao') or '').strip()
@@ -623,6 +730,7 @@ class handler(BaseHTTPRequestHandler):
    return self.send(200,{'items':rows[:limit],'has_more':len(rows)>limit,'offset':offset,'limit':limit,**meta})
   require(self.command in {'POST','PATCH'},405,'Método inválido.')
   require(user['role']=='admin',403,'Somente o master pode alterar cadastros compartilhados. Atendimentos podem ser registrados na sua área.')
+  profiles={k:social_url(k,body[k]) for k in ('instagram','linkedin') if k in body}
   def flimit(f):return 10000 if f=='legal_name' else (500 if f in {'name','email','role'} else (32 if f=='state' else 100 if f=='document' else 255))
   if self.command=='POST':require(body.get('name'),400,'Informe o nome.')
   elif 'name' in body:require(clean(body['name'],flimit('name')),400,'Informe o nome.')
@@ -644,9 +752,12 @@ class handler(BaseHTTPRequestHandler):
    writable=[f for f in fields if not (f=='owner' and area in AREA_SOURCE and iscompany)]
    sets=[f for f in writable if f in body];values=[clean(body[f],flimit(f)) for f in sets]
    if sets:c.execute('UPDATE '+table+' SET '+','.join(f+'=%s' for f in sets)+' WHERE base=%s AND id=%s',values+[base,ident])
-   if not iscompany and 'phone2' in body:
+   if profiles or (not iscompany and 'phone2' in body):
     current_payload=unpack(existing['payload']) if existing.get('payload') else {}
-    current_payload['telefone_2']=clean(body['phone2'],255)
+    for key,value in profiles.items():
+     require(key in original and (original[key] or '')==(current_payload.get(key) or ''),409,'Perfil alterado. Reabra a ficha antes de editar.')
+     current_payload[key]=value
+    if not iscompany and 'phone2' in body:current_payload['telefone_2']=clean(body['phone2'],255)
     c.execute('UPDATE '+table+' SET payload=%s WHERE base=%s AND id=%s',(pack(current_payload),base,ident))
    if area in AREA_SOURCE and iscompany and 'owner' in body:
     c.execute("INSERT INTO company_area(area,source_base,company_id,owner_name,source_kind,snapshot_at) VALUES(%s,%s,%s,%s,'manual',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE owner_name=VALUES(owner_name),source_kind='manual',snapshot_at=UTC_TIMESTAMP()",(area,base,ident,clean(body['owner'],255)))
@@ -658,14 +769,14 @@ class handler(BaseHTTPRequestHandler):
    company_id=None
    if not iscompany and body.get('company_id'):
     company_id=canonical_company(c,base,clean(body['company_id'],64));c.execute('SELECT id FROM companies WHERE base=%s AND id=%s',(base,company_id));require(c.fetchone(),400,'Empresa não encontrada.')
-   initial_payload={'created_in':'Jarvis'}
+   initial_payload={'created_in':'Jarvis',**profiles}
    if not iscompany and body.get('phone2'):initial_payload['telefone_2']=clean(body['phone2'],255)
    ident='new-'+str(uuid.uuid4());c.execute('INSERT INTO '+table+' (base,id,'+','.join(fields)+',payload) VALUES('+','.join(['%s']*(len(fields)+3))+')',(base,ident,*values.values(),pack(initial_payload)))
    if company_id:
     c.execute('INSERT INTO company_contacts(base,company_id,contact_id) VALUES(%s,%s,%s)',(base,company_id,ident))
    if area in AREA_SOURCE and iscompany:
     c.execute("INSERT INTO company_area(area,source_base,company_id,owner_name,source_kind,snapshot_at) VALUES(%s,%s,%s,%s,'manual',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE owner_name=VALUES(owner_name),source_kind='manual',snapshot_at=UTC_TIMESTAMP()",(area,base,ident,area_owner))
-  self.audit(c,user,'save_'+table,area+':'+ident);c.connection.commit();return self.send(200,{'ok':True,'id':ident})
+  self.audit(c,user,'save_'+table,area+':'+ident);c.connection.commit();return self.send(200,{'ok':True,'id':ident,'profiles':profiles})
  def families(self,c):
   if hasattr(self,'_links'):return self._links
   c.execute("SELECT base,company_id,title,body FROM records WHERE base IN ('identity_construtoras','identity_fornecedores') AND kind='company_identity' ORDER BY title,body")
@@ -715,7 +826,7 @@ class handler(BaseHTTPRequestHandler):
     people=c.fetchall()
     for p in people:
      meta=unpack(p.pop('payload')) or {}
-     p.update(phone2=meta.get('telefone_2',''),linkedin=valid_linkedin_url(meta.get('linkedin','')),contato_comercial=meta.get('contato_comercial',''),validacao=meta.get('validacao',''),validado_por=meta.get('validado_por',''))
+     p.update(phone2=meta.get('telefone_2',''),instagram=meta.get('instagram',''),linkedin=valid_linkedin_url(meta.get('linkedin','')),contato_comercial=meta.get('contato_comercial',''),validacao=meta.get('validacao',''),validado_por=meta.get('validado_por',''))
    for p in people:
     p.update(original_company=i,origin_area=member['origin_area'],linked_source=not(src==base and i==ident))
     contacts.append(p)

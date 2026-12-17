@@ -487,3 +487,13 @@ dialog::backdrop{background:#10243b60;backdrop-filter:blur(2px)}
 .jd-grid p{overflow-wrap:anywhere}#jd img{display:block;max-width:100%}#jd #query{min-width:0}#jd #audio{margin:10px 0}
 
 .jd-signal,.hx .jd-alarm{display:block;background:var(--wash);color:var(--accent);padding:8px 12px;font-size:12px;font-weight:600;border:0;border-radius:7px;margin:6px 0;overflow-wrap:anywhere;text-align:left}.jd-signal .ji{vertical-align:middle}#jd #sample{max-height:48vh;overflow:auto}
+
+.j-social{display:inline-flex;align-items:center;margin:2px 3px;padding:4px 9px;border-radius:6px;color:#14539a;background:#e7f2ff;font-size:12px;font-weight:600;text-decoration:none}
+.j-social.instagram{color:#92365e;background:#fff0f6}
+.j-social:hover{text-decoration:underline}
+#jd #social-list{max-height:40vh;overflow:auto}
+#jd #social-list article{border-bottom:1px solid var(--line);padding:10px;overflow-wrap:anywhere}
+#jd #connection,#jd #chars,#jd .jd-editor p{color:var(--dim);font-size:12px}
+#jd .jd-editor{border-top:1px solid var(--line);padding-block:10px}
+#jd #ideas button{font-size:12px;text-align:left;background:var(--wash);margin-bottom:5px}
+#jd #ideas button:hover{border-color:var(--accent)}
