@@ -124,9 +124,17 @@ def page_window(query,total,limit):
  return {'total':total,'total_pages':pages,'page':offset//limit+1,'offset':offset,'limit':limit}
 
 RECORD_STATUSES={'Aberto','Em andamento','Pendente','Agendado','Concluído','Cancelado','Arquivado','Contratado','Perdido','Descartado'}
+NOTE_DAY="COALESCE((SELECT op.activity_date FROM record_operations op WHERE op.record_id=records.id AND op.base=records.base),DATE(records.updated_at))"
 def record_filter(base,query,kind=None):
  where=['base=%s'];args=[base]
- if kind:where.append('kind=%s');args.append(kind)
+ if kind=='tasks' and query.get('agenda')=='1':
+  where.append("(kind='tasks' OR (kind='notes' AND COALESCE(due_date,'')<>'' AND status<>'Importado'))")
+ elif kind:where.append('kind=%s');args.append(kind)
+ if kind=='notes' and query.get('note_title'):
+  where.append("title=%s");args.append(clean(query['note_title'],500))
+ if kind=='notes' and query.get('author'):
+  where.append("(EXISTS (SELECT 1 FROM record_operations o JOIN users u ON u.id=o.assignee_id WHERE o.record_id=records.id AND o.base=records.base AND u.name LIKE %s) OR (status='Importado' AND title LIKE %s))")
+  author='%'+clean(query['author'],100)+'%';args.extend([author,author])
  if query.get('company_id'):
   company=clean(query['company_id'],64);where.append('company_id IN (SELECT source_id FROM company_alias WHERE base=%s AND target_id=%s UNION SELECT %s)');args.extend([AREA_SOURCE.get(base,base),company,company])
  if query.get('status'):where.append('status=%s');args.append(clean(query['status'],40))
@@ -144,13 +152,14 @@ def record_filter(base,query,kind=None):
  date_field=query.get('date_field','updated_at')
  require(date_field in {'updated_at','due_date','decision_date'},400,'Campo de data inválido.')
  column='updated_at' if date_field=='updated_at' else "(CASE WHEN due_date REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN due_date WHEN due_date REGEXP '^[0-9]{2}/[0-9]{2}/[0-9]{4}$' THEN CONCAT(SUBSTRING(due_date,7,4),'-',SUBSTRING(due_date,4,2),'-',SUBSTRING(due_date,1,2)) ELSE NULL END)"
+ if kind=='notes' and query.get('history')=='1':column=NOTE_DAY
  if date_field=='decision_date':column='(SELECT ro.decision_date FROM record_operations ro WHERE ro.record_id=records.id AND ro.base=records.base)'
  start=iso_date(query['from']) if query.get('from') else None
  end=iso_date(query['to']) if query.get('to') else None
  require(not(start and end) or start<=end,400,'A data inicial deve ser anterior à final.')
  if start:where.append(column+'>=%s');args.append(start)
  if end:
-  if date_field=='updated_at':
+  if date_field=='updated_at' and column=='updated_at':
    require(end<'9999-12-31',400,'Data final fora do intervalo permitido.')
    where.append(column+'<%s');args.append((datetime.date.fromisoformat(end)+datetime.timedelta(days=1)).isoformat())
   else:where.append(column+'<=%s');args.append(end)
@@ -176,7 +185,7 @@ class handler(BaseHTTPRequestHandler):
     origins=set(os.environ.get('CRM_ALLOWED_ORIGINS','https://www.grupoterrasan.com.br,https://grupoterrasan.com.br').split(','))
     require(self.headers.get('Origin') in origins,403,'Origem não autorizada.')
     require(self.headers.get('Content-Type','').split(';')[0]=='application/json',415,'Envie JSON.')
-    length=int(self.headers.get('Content-Length','0'));require(0<length<=(1400000 if action=='documents' else 65536),413,'Requisição muito grande.')
+    length=int(self.headers.get('Content-Length','0'));require(0<length<=(1600000 if action in ('documents','records') else 65536),413,'Requisição muito grande.')
     body=json.loads(self.rfile.read(length));require(isinstance(body,dict),400,'Requisição inválida.')
    db=connect()
    with db.cursor() as c:
@@ -244,10 +253,9 @@ class handler(BaseHTTPRequestHandler):
      c.execute('SELECT kind,status,COUNT(*) AS total FROM records WHERE base=%s GROUP BY kind,status',(base,));counts=c.fetchall()
      today=iso_date(query.get('today') or datetime.date.today().isoformat())
      before=(datetime.date.fromisoformat(today)-datetime.timedelta(days=1)).isoformat() if today>'0001-01-01' else None
-     since=date_sub_clamped(today,30) if today>'0001-01-01' else None
      reminders={}
-     for label,dates in [('today',{'from':today,'to':today}),('late',{'from':since,'to':before})]:
-      where,args=record_filter(base,{'assignee_id':user['id'],'date_field':'due_date','only_open':'1',**dates},'tasks')
+     for label,dates in [('today',{'from':today,'to':today}),('late',{'to':before})]:
+      where,args=record_filter(base,{'agenda':'1','assignee_id':user['id'],'date_field':'due_date','only_open':'1',**dates},'tasks')
       c.execute('SELECT COUNT(*) n FROM records WHERE '+where,args);reminders[label]=c.fetchone()['n']
      return self.send(200,{'reminders':reminders,'imports':imports,'records':counts,'other_access':'Empresas e contatos compartilham o cadastro da sua origem. Responsáveis, produtos e atendimentos são separados por área. A migração está em andamento; responsável não identificado indica vínculo ainda não conferido.'})
     if action in {'companies','contacts'}:return self.entities(c,user,base,action,query,body)
@@ -467,12 +475,16 @@ class handler(BaseHTTPRequestHandler):
     if matched:where+=' AND id IN ('+','.join(['%s']*len(matched))+')';args=args+matched
     else:where+=' AND 1=0'
    page_offset=pagination(query)
-   page_size=int(query.get('page_size','50'));require(page_size in [10,25,50],400,'Tamanho de página inválido.')
+   page_size=int(query.get('page_size','50'));require(page_size in [3,10,25,50],400,'Tamanho de página inválido.')
    limit=8 if query.get('suggest')=='1' else page_size
    meta={}
    if query.get('suggest')!='1':
     c.execute('SELECT COUNT(*) total FROM records WHERE '+where,args);meta=page_window(query,c.fetchone()['total'],limit);page_offset=meta['offset']
-   c.execute('SELECT * FROM records WHERE '+where+' ORDER BY updated_at DESC,id DESC LIMIT %s OFFSET %s',args+[limit+1,page_offset]);rows=c.fetchall();items=rows[:limit]
+   order='updated_at DESC,id DESC'
+   if kind=='notes' and query.get('history')=='1':order=NOTE_DAY+' DESC,updated_at DESC,id DESC'
+   if kind=='tasks' and query.get('agenda')=='1':
+    order="due_date ASC,id"
+   c.execute('SELECT * FROM records WHERE '+where+' ORDER BY '+order+' LIMIT %s OFFSET %s',args+[limit+1,page_offset]);rows=c.fetchall();items=rows[:limit]
    company_ids=list({r['company_id'] for r in items if r['company_id']});companies={}
    if company_ids:
     c.execute('SELECT source_id,target_id FROM company_alias WHERE base=%s AND source_id IN ('+','.join(['%s']*len(company_ids))+')',[AREA_SOURCE.get(base,base)]+company_ids);aliases={r['source_id']:r['target_id'] for r in c.fetchall()}
@@ -487,6 +499,18 @@ class handler(BaseHTTPRequestHandler):
      c.execute('SELECT id,name FROM users WHERE id IN ('+','.join(['%s']*len(ids))+')',ids);people={r['id']:r['name'] for r in c.fetchall()}
     for item in items:
      op=operations.get(item['id'],{});item.update(operation=op,assignee_name=people.get(op.get('assignee_id'),''))
+   if items and kind=='tasks' and query.get('agenda')=='1':
+    source=AREA_SOURCE.get(base,base)
+    for key,table in [('contact_id','contacts'),('company_id','companies')]:
+     ids=list({(r['operation'] if key=='contact_id' else r).get(key) for r in items}-{None,''})
+     found={}
+     if ids:
+      c.execute('SELECT id,name,phone FROM '+table+' WHERE base=%s AND id IN ('+','.join(['%s']*len(ids))+')',[source]+ids)
+      found={r['id']:r for r in c.fetchall()}
+     for r in items:
+      entry=found.get((r['operation'] if key=='contact_id' else r).get(key),{})
+      if key=='contact_id':r['contact_name']=entry.get('name','')
+      r['phone']=r.get('phone') or entry.get('phone','')
    return self.send(200,{'items':items,'has_more':len(rows)>limit,'offset':page_offset,**meta})
   require(self.command in {'POST','PATCH'},405,'Método inválido.')
   ident=query.get('id','');c.connection.begin()
@@ -551,17 +575,20 @@ class handler(BaseHTTPRequestHandler):
    if operation is not None:operation=self.validate_operation(c,base,company_id,operation,kind)
   if operation is not None:
    c.execute('INSERT INTO record_operations(record_id,base,payload,assignee_id,contact_method,activity_date,stage,temperature,decision_date) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE payload=VALUES(payload),assignee_id=VALUES(assignee_id),contact_method=VALUES(contact_method),activity_date=VALUES(activity_date),stage=VALUES(stage),temperature=VALUES(temperature),decision_date=VALUES(decision_date)',(ident,base,pack(operation),operation.get('assignee_id',''),operation.get('contact_method',''),operation.get('activity_date') or None,operation.get('stage',''),operation.get('temperature',''),operation.get('decision_date') or None))
+  if kind=='notes' and body.get('attachment'):
+   require(isinstance(body['attachment'],dict),400,'Anexo inválido.')
+   self.store_document(c,user,base,'notes',ident,body['attachment'])
   self.audit(c,user,'save_'+kind,ident);c.connection.commit();return self.send(200,{'ok':True,'id':ident})
 
  def documents(self,c,user,base,q,body):
   kind=q.get('kind');parent=clean(q.get('parent',''),64)
-  require(kind in ('companies','proposals') and parent,400,'Informe a ficha.')
+  require(kind in ('companies','proposals','notes') and parent,400,'Informe a ficha.')
   require(self.command in ('GET','POST'),405,'Método inválido.')
   if kind=='companies':
    source=AREA_SOURCE.get(base,base);ids=company_members(c,source,parent);parent=ids[0]
    c.execute('SELECT id FROM companies WHERE base=%s AND id=%s',(source,parent))
   else:
-   ids=[parent];c.execute("SELECT id FROM records WHERE base=%s AND kind='proposals' AND id=%s",(base,parent))
+   ids=[parent];c.execute("SELECT id FROM records WHERE base=%s AND kind=%s AND id=%s",(base,kind,parent))
   require(c.fetchone(),404,'Ficha não encontrada.')
   scope='base=%s AND kind=%s AND parent_id IN ('+','.join(['%s']*len(ids))+')'
   args=[base,kind,*ids]
@@ -576,18 +603,30 @@ class handler(BaseHTTPRequestHandler):
     c.execute('SELECT used_bytes FROM crm_storage WHERE id=1');available=52428800-c.fetchone()['used_bytes']
    return self.send(200,{'items':rows,'available':available})
   require(user['role'] in ('editor','admin'),403,'Apenas consulta.')
+  c.connection.begin()
+  ident=self.store_document(c,user,base,kind,parent,body)
+  c.connection.commit();return self.send(200,{'id':ident})
+ def store_document(self,c,user,base,kind,parent,body):
   name=clean(body.get('filename',''),180)
   require(name and not any(x in name for x in ('/','\\','\r','\n',':')),400,'Nome de arquivo inválido.')
-  data=base64.b64decode(body.get('content',''),validate=True)
+  try:data=base64.b64decode(body.get('content',''),validate=True)
+  except (ValueError,TypeError):raise APIError(400,'Anexo inválido.')
   require(0<len(data)<=1048576,413,'Limite de 1 MB por arquivo.')
   signatures={'pdf':b'%PDF-','jpg':b'\xff\xd8\xff','jpeg':b'\xff\xd8\xff','png':b'\x89PNG\r\n\x1a\n'}
   ext=name.rsplit('.',1)[-1].lower()
-  require('.' in name and ext in signatures and data.startswith(signatures[ext]),400,'Escolha um PDF, JPG ou PNG válido.')
-  ident=str(uuid.uuid4());c.connection.begin()
+  if ext in ('docx','xlsx') and kind=='notes':
+   import io,zipfile
+   try:
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+     parts=set(z.namelist())
+     require('[Content_Types].xml' in parts and ('word/document.xml' if ext=='docx' else 'xl/workbook.xml') in parts and not any(n.lower().endswith('vbaproject.bin') for n in parts),400,'Documento inválido.')
+   except zipfile.BadZipFile:require(False,400,'Documento inválido.')
+  else:require('.' in name and ext in signatures and data.startswith(signatures[ext]),400,'Formato de arquivo inválido.')
+  ident=str(uuid.uuid4())
   c.execute('UPDATE crm_storage SET used_bytes=used_bytes+%s WHERE id=1 AND used_bytes+%s<=52428800',(len(data),len(data)))
   require(c.rowcount==1,409,'Limite interno de 50 MB atingido.')
   c.execute('INSERT INTO crm_files(id,base,kind,parent_id,filename,bytes_n,content,created_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s)',(ident,base,kind,parent,name,len(data),data,user['id']))
-  self.audit(c,user,'upload_file',ident);c.connection.commit();return self.send(200,{'id':ident})
+  self.audit(c,user,'upload_file',ident);return ident
  def privacy(self,c,user,base,q,body):
   require(user['role']=='admin',403,'Acesso restrito ao master.')
   source=AREA_SOURCE.get(base,base)

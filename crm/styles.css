@@ -59,3 +59,32 @@ footer{font-size:10px;padding:4px;color:#334d5b}footer a{color:#11624f;text-deco
 
 .agenda-actions+.record-tools:not(.expanded)>button:not([data-action="back"]){display:none}
 .agenda-actions+.record-tools.expanded{display:flex;padding:4px 10px}
+
+/* Relatos na ficha e no histórico completo */
+.note-bar,.note-row summary{display:flex;align-items:center;gap:8px;padding:5px 10px}
+.note-bar{justify-content:space-between}
+.all-notes{color:#24486c;background:none;border:0;text-decoration:underline}
+.note-row{margin:0 10px;border-bottom:1px solid #dce3eb}
+.note-row:nth-of-type(even){background:#f5f7fa}
+.note-row summary{display:grid;grid-template-columns:10px 78px minmax(110px,1fr) minmax(105px,22%) minmax(95px,15%);padding:7px 4px;cursor:pointer}
+.note-row summary:before{content:'▸';color:#48627e}
+.note-row[open] summary:before{content:'▾'}
+.note-row summary>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.note-row summary strong{color:#365575}
+.note-content{padding:6px 14px 10px;overflow-wrap:anywhere}
+.note-content button{margin:7px 5px 0 0}
+#history-modal{width:min(980px,96vw);max-height:90dvh;padding:0}
+#history-modal[open]{display:flex;flex-direction:column;overflow:hidden}
+#history-results{overflow:auto;min-height:0;overscroll-behavior:contain}
+#history-filter button{min-width:80px}
+#history-error:empty,#note-error:empty{display:none}
+#note-editor .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;padding:12px}
+#note-editor .wide{grid-column:1/-1}
+#note-editor label{display:grid;gap:3px;min-width:0}
+#note-editor input,#note-editor select,#note-editor textarea{min-width:0;width:100%;padding:5px}
+#note-editor input[readonly]{background:#eef3f7}
+#note-editor .actions{display:flex;justify-content:flex-end;gap:6px;padding:8px}
+#note-editor .actions button{min-height:26px}
+#note-editor button[value=schedule]{background:#254966;color:white}
+#note-error,#history-error{margin:6px 12px}
+@media(max-width:620px){.note-row summary{grid-template-columns:10px 75px 1fr}.note-row summary span{grid-column:2}.note-row summary strong{grid-column:3}#note-editor .fields{grid-template-columns:1fr}#history-filter{max-height:27vh;overflow:auto}}
