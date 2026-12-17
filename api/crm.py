@@ -393,7 +393,7 @@ class handler(BaseHTTPRequestHandler):
    meta={}
    if query.get('suggest')!='1':
     c.execute('SELECT COUNT(*) total FROM '+table+' WHERE '+where,args);meta=page_window(query,c.fetchone()['total'],limit);offset=meta['offset']
-   select_fields='id,'+','.join(fields)+(',payload' if not iscompany else '')
+   select_fields='id,'+','.join(fields)+(',payload' if not iscompany or query.get('suggest')!='1' else '')
    grouped_contacts=not iscompany and query.get('unlinked')!='1' and query.get('suggest')!='1' and (not q or query.get('grouped')=='1')
    if grouped_contacts:
     primary_company=("SELECT l.contact_id pcid,MIN(p.name) pcname,MIN(p.id) pcid_company FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN companies p ON p.base=l.base AND p.id=COALESCE(a.target_id,l.company_id) WHERE l.base=%s GROUP BY l.contact_id")
@@ -402,6 +402,13 @@ class handler(BaseHTTPRequestHandler):
     c.execute('SELECT '+select_fields+' FROM '+table+' WHERE '+where+" ORDER BY (TRIM(COALESCE(name,''))=''),name,id LIMIT %s OFFSET %s",tuple(args+[limit+1,offset]));rows=c.fetchall()
    if not iscompany:
     for row in rows:row['phone2']=unpack(row.pop('payload')).get('telefone_2','')
+   if iscompany and query.get('suggest')!='1':
+    for row in rows:
+     raw=row.pop('payload',None)
+     original=unpack(raw) if raw else {}
+     name=row.get('name') or ''
+     fallback=original.get('empresa_id_legado') and not str(original.get('nome_fantasia') or '').strip() and name in (original.get('razao_social'),original.get('nome_lista'))
+     row['trade_name']='' if fallback else name
    if iscompany and is_current_master(user):
     for row in rows:row.update(owner=user['name'],owner_source='master',owner_snapshot_at=None)
    elif area in AREA_SOURCE and iscompany and rows:
