@@ -88,3 +88,19 @@ footer{font-size:10px;padding:4px;color:#334d5b}footer a{color:#11624f;text-deco
 #note-editor button[value=schedule]{background:#254966;color:white}
 #note-error,#history-error{margin:6px 12px}
 @media(max-width:620px){.note-row summary{grid-template-columns:10px 75px 1fr}.note-row summary span{grid-column:2}.note-row summary strong{grid-column:3}#note-editor .fields{grid-template-columns:1fr}#history-filter{max-height:27vh;overflow:auto}}
+
+/* Diretórios do CRM */
+.owner-summary table{table-layout:fixed}
+.owner-summary th:first-child{width:36%}
+.owner-summary :is(th,td):not(:first-child){text-align:center}
+.owner-summary :is(th,td){padding:5px}
+.directory-total,.contact-index{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 10px}
+.contact-index{gap:1px}
+.contact-index strong{margin-right:4px}
+.contact-index button{padding:1px 3px;min-height:18px;border:0;background:transparent;color:#25496d}
+.contact-index button:hover,.contact-index [aria-pressed=true]{background:#e2eaf5;text-decoration:underline;font-weight:bold}
+.contact-pager{gap:7px}
+.contact-pager form{margin-left:4px}
+.contacts-list .group-header td{background:#edf1f6;border-top:1px solid #bac6d4}
+.contacts-list .group-header button.link{font-weight:bold}
+@media(max-width:580px){.owner-summary table{min-width:440px}.contact-index button{min-width:25px;min-height:26px}}

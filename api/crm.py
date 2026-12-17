@@ -345,6 +345,10 @@ class handler(BaseHTTPRequestHandler):
      row['owner_source']=assignment['source_kind'] if assignment else None
      row['owner_snapshot_at']=assignment['snapshot_at'] if assignment else None
      row['details']['responsavel']=row['owner']
+    if iscompany and is_current_master(user):
+     row['previous_owner']=row.get('owner')
+     row.update(owner=user['name'],owner_source='master',owner_snapshot_at=None)
+     row['details']['responsavel']=user['name']
     if user['role']!='admin':
      row['details'].pop('raw',None)
     row['area']=area
@@ -369,26 +373,38 @@ class handler(BaseHTTPRequestHandler):
        predicate+=" OR EXISTS (SELECT 1 FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN companies p ON p.base=l.base AND p.id=COALESCE(a.target_id,l.company_id) WHERE l.base=contacts.base AND l.contact_id=contacts.id AND (p.name LIKE %s ESCAPE '!' OR p.legal_name LIKE %s ESCAPE '!'))";args.extend([pattern,pattern])
       where+=' AND ('+predicate+')'
    if iscompany and query.get('state'):where+=' AND state=%s';args.append(clean(query['state'],32))
-   if iscompany and query.get('owner'):
+   if iscompany and is_current_master(user) and query.get('owner'):
+    if clean(query['owner'],255).strip().casefold() not in user['name'].casefold():where+=' AND 1=0'
+   elif iscompany and query.get('owner'):
     owner=clean(query['owner'],255)
     if area in AREA_SOURCE:
      where+=' AND EXISTS (SELECT 1 FROM company_area ca WHERE ca.area=%s AND ca.source_base=companies.base AND ca.company_id=companies.id AND ca.owner_name=%s)';args.extend([area,owner])
     else:where+=' AND owner=%s';args.append(owner)
+   if iscompany and query.get('summary')=='1':
+    c.execute('SELECT COUNT(*) total FROM companies WHERE '+where,args)
+    return self.send(200,{'total':c.fetchone()['total'],'owner':user['name']})
+   if not iscompany and query.get('letter'):
+    letter=clean(query['letter'],1).upper()
+    require(len(letter)==1 and letter in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',400,'Índice inválido.')
+    where+=" AND EXISTS (SELECT 1 FROM company_contacts lc LEFT JOIN company_alias ac ON ac.base=lc.base AND ac.source_id=lc.company_id JOIN companies pc ON pc.base=lc.base AND pc.id=COALESCE(ac.target_id,lc.company_id) WHERE lc.base=contacts.base AND lc.contact_id=contacts.id AND UPPER(LEFT(TRIM(pc.name),1))=%s)"
+    args.append(letter)
    if not iscompany and query.get('unlinked')=='1':where+=' AND NOT EXISTS (SELECT 1 FROM company_contacts l WHERE l.base=contacts.base AND l.contact_id=contacts.id)'
    limit=8 if query.get('suggest')=='1' else 50
    meta={}
    if query.get('suggest')!='1':
     c.execute('SELECT COUNT(*) total FROM '+table+' WHERE '+where,args);meta=page_window(query,c.fetchone()['total'],limit);offset=meta['offset']
    select_fields='id,'+','.join(fields)+(',payload' if not iscompany else '')
-   unfiltered_contacts=not iscompany and not q and query.get('unlinked')!='1' and query.get('suggest')!='1'
-   if unfiltered_contacts:
-    primary_company=("SELECT l.contact_id pcid,MIN(p.name) pcname FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN companies p ON p.base=l.base AND p.id=COALESCE(a.target_id,l.company_id) WHERE l.base=%s GROUP BY l.contact_id")
-    c.execute('SELECT '+select_fields+' FROM '+table+' LEFT JOIN ('+primary_company+') pc ON pc.pcid='+table+'.id WHERE '+where+" ORDER BY (pc.pcname IS NULL),pc.pcname,(TRIM(COALESCE(name,''))=''),name,id LIMIT %s OFFSET %s",tuple([base]+args+[limit+1,offset]));rows=c.fetchall()
+   grouped_contacts=not iscompany and query.get('unlinked')!='1' and query.get('suggest')!='1' and (not q or query.get('grouped')=='1')
+   if grouped_contacts:
+    primary_company=("SELECT l.contact_id pcid,MIN(p.name) pcname,MIN(p.id) pcid_company FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN companies p ON p.base=l.base AND p.id=COALESCE(a.target_id,l.company_id) WHERE l.base=%s GROUP BY l.contact_id")
+    c.execute('SELECT '+select_fields+' FROM '+table+' LEFT JOIN ('+primary_company+') pc ON pc.pcid='+table+'.id WHERE '+where+" ORDER BY (pc.pcname IS NULL),pc.pcname,pc.pcid_company,(TRIM(COALESCE(name,''))=''),name,id LIMIT %s OFFSET %s",tuple([base]+args+[limit+1,offset]));rows=c.fetchall()
    else:
     c.execute('SELECT '+select_fields+' FROM '+table+' WHERE '+where+" ORDER BY (TRIM(COALESCE(name,''))=''),name,id LIMIT %s OFFSET %s",tuple(args+[limit+1,offset]));rows=c.fetchall()
    if not iscompany:
     for row in rows:row['phone2']=unpack(row.pop('payload')).get('telefone_2','')
-   if area in AREA_SOURCE and iscompany and rows:
+   if iscompany and is_current_master(user):
+    for row in rows:row.update(owner=user['name'],owner_source='master',owner_snapshot_at=None)
+   elif area in AREA_SOURCE and iscompany and rows:
     c.execute('SELECT company_id,owner_name,source_kind,snapshot_at FROM company_area WHERE area=%s AND source_base=%s AND company_id IN ('+','.join(['%s']*len(rows))+')',(area,base,*[r['id'] for r in rows]));owners={r['company_id']:r for r in c.fetchall()}
     for row in rows:
      assignment=owners.get(row['id'],{})
@@ -398,8 +414,8 @@ class handler(BaseHTTPRequestHandler):
     c.execute('SELECT COALESCE(a.target_id,l.company_id) company_id,COUNT(DISTINCT p.id) total FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN contacts p ON p.base=l.base AND p.id=l.contact_id WHERE l.base=%s AND l.company_id IN (SELECT source_id FROM company_alias WHERE base=%s AND target_id IN ('+marks+') UNION SELECT id FROM companies WHERE base=%s AND id IN ('+marks+')) GROUP BY COALESCE(a.target_id,l.company_id)',[base,base]+ids+[base]+ids);counts={r['company_id']:r['total'] for r in c.fetchall()}
     for row in rows:row['contact_count']=counts.get(row['id'],0)
    if not iscompany and rows:
-    ids=[r['id'] for r in rows];c.execute('SELECT DISTINCT l.contact_id,p.id,p.name FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN companies p ON p.base=l.base AND p.id=COALESCE(a.target_id,l.company_id) WHERE l.base=%s AND l.contact_id IN ('+','.join(['%s']*len(ids))+') ORDER BY p.name',[base]+ids);linked={}
-    for link in c.fetchall():linked.setdefault(link['contact_id'],[]).append({'id':link['id'],'name':link['name']})
+    ids=[r['id'] for r in rows];c.execute('SELECT DISTINCT l.contact_id,p.id,p.name,p.state FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN companies p ON p.base=l.base AND p.id=COALESCE(a.target_id,l.company_id) WHERE l.base=%s AND l.contact_id IN ('+','.join(['%s']*len(ids))+') ORDER BY p.name,p.id',[base]+ids);linked={}
+    for link in c.fetchall():linked.setdefault(link['contact_id'],[]).append({'id':link['id'],'name':link['name'],'state':link['state']})
     for row in rows:row['companies']=linked.get(row['id'],[])
    return self.send(200,{'items':rows[:limit],'has_more':len(rows)>limit,'offset':offset,'limit':limit,**meta})
   require(self.command in {'POST','PATCH'},405,'Método inválido.')
@@ -433,6 +449,7 @@ class handler(BaseHTTPRequestHandler):
     c.execute("INSERT INTO company_area(area,source_base,company_id,owner_name,source_kind,snapshot_at) VALUES(%s,%s,%s,%s,'manual',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE owner_name=VALUES(owner_name),source_kind='manual',snapshot_at=UTC_TIMESTAMP()",(area,base,ident,clean(body['owner'],255)))
   else:
    values={f:clean(body.get(f,''),flimit(f)) for f in fields}
+   if iscompany and is_current_master(user):values['owner']=user['name']
    area_owner=values.get('owner','')
    if area in AREA_SOURCE and iscompany:fields.remove('owner');values.pop('owner')
    company_id=None
