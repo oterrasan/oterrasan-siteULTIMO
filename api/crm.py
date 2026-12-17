@@ -526,6 +526,27 @@ class handler(BaseHTTPRequestHandler):
    if not iscompany and rows:
     ids=[r['id'] for r in rows];c.execute('SELECT DISTINCT l.contact_id,p.id,p.name,p.state FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN companies p ON p.base=l.base AND p.id=COALESCE(a.target_id,l.company_id) WHERE l.base=%s AND l.contact_id IN ('+','.join(['%s']*len(ids))+')'+(' AND NOT ('+inactive_sql('p')+')' if visibility=='active' else '')+' ORDER BY p.name,p.id',[base]+ids);linked={}
     for link in c.fetchall():linked.setdefault(link['contact_id'],[]).append({'id':link['id'],'name':link['name'],'state':link['state']})
+    if linked and query.get('grouped')=='1':
+     families=self.families(c) if is_current_master(user) else {}
+     cards=[p for values in linked.values() for p in values]
+     members={p['id']:families.get((base,p['id']),[(base,p['id'])]) for p in cards}
+     sources={}
+     for group in members.values():
+      for src,ident in group:sources.setdefault(src,set()).add(ident)
+     totals={}
+     for src,keys in sources.items():
+      marks=','.join(['%s']*len(keys))
+      c.execute("SELECT source_id,target_id FROM company_alias WHERE base=%s AND target_id IN ("+marks+")",[src]+sorted(keys))
+      aliases={a['source_id']:a['target_id'] for a in c.fetchall()}
+      ids=sorted(keys|set(aliases))
+      c.execute("SELECT company_id,contact_id FROM company_contacts WHERE base=%s AND company_id IN ("+','.join(['%s']*len(ids))+")",[src]+ids)
+      for item in c.fetchall():
+       cid=item['company_id']
+       totals.setdefault((src,aliases.get(cid,cid)),set()).add((src,item['contact_id']))
+     for p in cards:
+      group=members[p['id']]
+      p['both_sources']=len({a for a,i in group})>1
+      p['links_total']=len(set().union(*(totals.get(key,set()) for key in group)))
     for row in rows:row['companies']=linked.get(row['id'],[])
    if part is not None:return rows[:limit]
    return self.send(200,{'items':rows[:limit],'has_more':len(rows)>limit,'offset':offset,'limit':limit,**meta})
