@@ -497,3 +497,35 @@ dialog::backdrop{background:#10243b60;backdrop-filter:blur(2px)}
 #jd .jd-editor{border-top:1px solid var(--line);padding-block:10px}
 #jd #ideas button{font-size:12px;text-align:left;background:var(--wash);margin-bottom:5px}
 #jd #ideas button:hover{border-color:var(--accent)}
+#jd .jp{max-width:1180px;margin:0 auto;padding:4px 10px 16px;color:var(--ink)}
+#jd .jp .jp-head,#jd .jp .jp-foot{display:flex;align-items:center;gap:14px;padding:12px 0}
+#jd .jp .jp-head{justify-content:space-between;border-bottom:1px solid #ccd7de}
+#jd .jp h2{font-size:22px;letter-spacing:-.65px;margin:4px 0}
+#jd .jp .jp-head small{font-size:10px;font-weight:750;letter-spacing:1.8px;color:var(--accent)}
+#jd .jp h3{font-size:16px;margin:14px 0}
+#jd .jp p,#jd .jp #linked{color:var(--dim);font-size:13px;line-height:1.5}
+#jd .jp-cards,#jd .jp-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr))}
+#jd .jp-cards button,#jd button.jp-row{display:flex;height:auto;white-space:normal;overflow-wrap:anywhere;text-align:left;padding:18px;gap:8px;background:white;color:var(--ink);border:1px solid #d4dee5;border-radius:12px;box-shadow:0 3px 8px #13283b06}
+#jd .jp-cards button{align-items:flex-start;flex-direction:column;justify-content:center}
+#jd .jp-cards button:hover,#jd button.jp-row:hover{border-color:var(--accent);box-shadow:0 4px 12px #18314812}
+#jd .jp-cards span{color:var(--accent);font-weight:bold;border-bottom:2px solid currentColor;padding-bottom:4px}
+#jd .jp-cards strong{font-size:16px}
+#jd .jp-cards small{font-size:12px;color:var(--dim)}
+#jd button.jp-row{width:100%;margin:6px 0;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:13px}
+#jd .jp-late{color:#ab391e}
+#jd .jp-grid{grid-template-columns:1.55fr 1fr;margin-top:14px;gap:22px}
+#jd .jp-grid>*{min-width:0}
+#jd .jp aside{padding:4px 16px 16px;background:#f4f7fa;border-radius:12px}
+#jd .jp output{display:block;padding:12px;border-radius:8px;background:white;color:var(--accent);font-weight:bold}
+#jd .jp label,#jd .jp .jd-bar{margin:8px 0}
+#jd .jp button{margin-right:4px;max-width:100%}
+#jd .jp #matches button,#jd .jp #profile{white-space:normal;height:auto;overflow-wrap:anywhere}
+#jd .jp #matches button{display:block;width:100%;text-align:left}
+#jd .jp #saved{color:var(--accent)}
+@media(max-width:850px){#jd .jp-grid{grid-template-columns:1fr}#jd .jp .jp-head{flex-wrap:wrap}}
+
+#jd .jp-priorities{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+#jd .jp-priorities button{height:auto;padding:12px;background:#f4f7fa;color:var(--ink);text-align:left;white-space:normal}
+#jd .jp-priorities strong{display:block;font-size:21px;margin-bottom:6px}
+#jd .jp-priorities button:first-child strong{color:#ab391e}
+#jd .jp-priorities button:hover{border-color:var(--accent)}

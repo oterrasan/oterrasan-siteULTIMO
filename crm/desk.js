@@ -1,3 +1,4 @@
+import {portfolio as showPortfolio} from './carteira.js?v=1712-22'
 export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,profile,icons,localDay,closed}){
  let generation=0,stop=()=>{},before=null,rec=null,stream=null,rows=[],timer,activeDoc=null,undo=null;
  const $=s=>document.querySelector('#jd '+s),val=id=>$('#'+id)?.value.trim()||'',say=m=>{if($('#msg'))$('#msg').textContent=m},bind=(id,fn)=>{const el=$('#'+id);if(el)el.onclick=async()=>{el.disabled=true;const n=generation;try{await fn()}catch(e){if(n===generation)say(e.message||String(e))}finally{el.disabled=false}}};
@@ -5,7 +6,7 @@ export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,
  const field=(id,t,v='',type='text')=>'<label>'+E(t)+'<input id="'+id+'" type="'+type+'" value="'+E(v)+'"></label>';
  const area=(id,t,v='',height=5)=>'<label>'+E(t)+'<textarea id="'+id+'" rows="'+height+'">'+E(v)+'</textarea></label>';
  const select=(id,t,opts)=>'<label>'+E(t)+'<select id="'+id+'">'+opts.map(o=>'<option>'+E(o)+'</option>').join('')+'</select></label>';
- const tabs={search:'Busca',queue:'Atendimentos',studio:'Studio',social:'Redes sociais',meet:'Reuniões',library:'Biblioteca',recovery:'Recuperação',tools:'Ferramentas',audit:'Histórico'};
+ const tabs={portfolio:'Carteira',search:'Busca',queue:'Atendimentos',studio:'Studio',social:'Redes sociais',meet:'Reuniões',library:'Biblioteca',recovery:'Recuperação',tools:'Ferramentas',audit:'Histórico'};
  const key=()=> 'jarvis.studio.'+access().id;
  function saveFile(name,text,type='text/plain;charset=utf-8'){
   const url=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)
@@ -23,9 +24,10 @@ export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,
   const host=document.querySelector('#hx-body');if(!host)return;
   host.innerHTML='<section id="jd"><div class="jd-tabs">'+Object.entries(tabs).map(([k,t])=>'<button data-jtab="'+k+'" aria-pressed="'+(k===tab)+'">'+t+'</button>').join('')+'</div><p id="msg" role="status"></p><div id="body"></div></section>';
   document.querySelectorAll('#jd [data-jtab]').forEach(b=>b.onclick=()=>mount(b.dataset.jtab));
-  Promise.resolve().then(()=>({search,studio,social,library,tools,queue,meet,audit,recovery,transfer}[tab]||studio)(extra,n)).catch(e=>{if(n===generation)say(e.message)})
+  Promise.resolve().then(()=>({portfolio,search,studio,social,library,tools,queue,meet,audit,recovery,transfer}[tab]||studio)(extra,n)).catch(e=>{if(n===generation)say(e.message)})
  }
  const contactView=(r,kind)=>'<b>'+E(r.legal_name||r.name||r.title||'Sem nome')+'</b><small>'+E([r.company_name,r.role,r.city,r.status,r.email,r.phone].filter(Boolean).join(' · '))+'</small>';
+ function portfolio(extra,n){return showPortfolio({$,val,E,api,btn,field,area,bind,access,money,day,localDay,persist,read,mount,open,say,alive:()=>generation===n},extra)}
  function list(arr,html,click){
   $('#list').innerHTML=arr.length?arr.map((item,i)=>'<button class="jd-row" data-index="'+i+'">'+html(item)+'</button>').join(''):'<p>Nenhum registro encontrado.</p>';
   $('#list').querySelectorAll('button').forEach(b=>b.onclick=()=>Promise.resolve(click(arr[+b.dataset.index])).catch(e=>say(e.message)))
@@ -115,7 +117,7 @@ export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,
     const x=r.data;
     $('#body').innerHTML='<h3>'+E(x.title)+'</h3><div class="jd-bar">'+btn('back','Voltar')+(x.trash?'':btn('edit','Abrir',true))+btn('trash',x.trash?'Restaurar':'Mover para a lixeira')+'</div><p class="prewrap">'+E(x.text||x.company||'')+'</p>';
     bind('back',()=>mount('library'));bind('trash',async()=>{const v=await persist({...x,trash:!x.trash},r);undo=x.trash?null:v;mount('library')});
-    bind('edit',()=>x.type==='query'?mount('search',{term:x.title}):x.type==='favorite'?open(x.source,x.entity,x.company):mount('studio',{item:r}))
+    bind('edit',()=>x.source==='portfolio-v1'?mount('portfolio',{item:r}):x.type==='query'?mount('search',{term:x.title}):x.type==='favorite'?open(x.source,x.entity,x.company):mount('studio',{item:r}))
    })
   };
   $('#filter').oninput=draw;$('#scope').onchange=draw;bind('add',()=>mount('studio',{type:'note'}));bind('remind',()=>mount('studio',{type:'reminder'}));$('#undo').hidden=!undo;
