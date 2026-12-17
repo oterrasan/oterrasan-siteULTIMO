@@ -38,7 +38,7 @@ CONSTRUCTION_AREAS={'rede_obras':'Rede de Obras','construcompras':'Construcompra
 BASES.update(CONSTRUCTION_AREAS)
 AREA_SOURCE.update({area:'construtoras' for area in CONSTRUCTION_AREAS})
 AREA_OWNER.update(CONSTRUCTION_AREAS)
-KINDS={'notes','tasks','proposals','products','tickets','opportunities','competitors','support'}
+KINDS={'invoices','notes','tasks','proposals','products','tickets','opportunities','competitors','support'}
 SUPPORT_CM_AREAS=set(AREA_SOURCE.keys())
 SUPPORT_RDO_AREAS={area for area,source in AREA_SOURCE.items() if source=='fornecedores'}
 def support_channels(area):
@@ -285,6 +285,7 @@ class handler(BaseHTTPRequestHandler):
       c.execute('SELECT COUNT(*) n FROM records WHERE '+where,args);reminders[label]=c.fetchone()['n']
      return self.send(200,{'reminders':reminders,'imports':imports,'records':counts,'other_access':'Empresas e contatos compartilham o cadastro da sua origem. Responsáveis, produtos e atendimentos são separados por área. A migração está em andamento; responsável não identificado indica vínculo ainda não conferido.'})
     if action in {'companies','contacts'}:return self.entities(c,user,base,action,query,body)
+    if action=='hub':return self.hub(c,user,base,query)
     if action=='product_catalog':return self.product_catalog(c,user,base,query,body)
     if action=='records':return self.records(c,user,base,query,body)
     if action=='reports':
@@ -507,6 +508,93 @@ class handler(BaseHTTPRequestHandler):
    if area in AREA_SOURCE and iscompany:
     c.execute("INSERT INTO company_area(area,source_base,company_id,owner_name,source_kind,snapshot_at) VALUES(%s,%s,%s,%s,'manual',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE owner_name=VALUES(owner_name),source_kind='manual',snapshot_at=UTC_TIMESTAMP()",(area,base,ident,area_owner))
   self.audit(c,user,'save_'+table,area+':'+ident);c.connection.commit();return self.send(200,{'ok':True,'id':ident})
+ def hub(self,c,user,base,q):
+  require(self.command=='GET' and is_current_master(user),403,'Acesso restrito.')
+  mode=q.get('mode','home')
+  allowed=[a for a in AREA_SOURCE if a in user['bases']]
+  if q.get('area'):
+   require(q['area'] in allowed,403,'Área inválida.');allowed=[q['area']]
+  if mode=='profile':
+   source=AREA_SOURCE.get(base,base)
+   allowed=[a for a in allowed if AREA_SOURCE[a]==source]
+  require(allowed,403,'Sem áreas disponíveis.')
+  sources=list(dict.fromkeys(AREA_SOURCE[a] for a in allowed))
+  marks=lambda a:','.join(['%s']*len(a))
+  area='base IN ('+marks(allowed)+')'
+  today=(datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(hours=3)).date().isoformat()
+  active="status NOT IN ('Concluído','Concluída','Arquivado','Cancelado','Contratado','Perdido','Descartado','Importado')"
+  def rows(sql,args=()):
+   c.execute(sql,args);return list(c.fetchall())
+  def send(**kw):return self.send(200,kw)
+  def label(items):
+   for source in sources:
+    group=[r for r in items if AREA_SOURCE.get(r['base'])==source and r.get('company_id')]
+    ids=list({r['company_id'] for r in group})
+    if not ids:continue
+    names={r['id']:r['n'] for r in rows("SELECT id,COALESCE(NULLIF(name,''),legal_name) n FROM companies WHERE base=%s AND id IN ("+marks(ids)+")",[source]+ids)}
+    for r in group:r['company_name']=names.get(r['company_id'],'')
+   return items
+  if mode=='home':
+   totals=rows("SELECT kind,status,COUNT(*) n,SUM(amount) v FROM records WHERE "+area+" AND kind IN ('opportunities','proposals','invoices') GROUP BY kind,status",allowed)
+   agenda=rows("SELECT base,id,kind,title,due_date,company_id FROM records WHERE "+area+" AND kind IN ('tasks','notes') AND due_date<>'' AND "+active+" ORDER BY due_date,id LIMIT 501",allowed)
+   billing=rows("SELECT id,base,title,amount,due_date,status FROM records WHERE "+area+" AND kind='invoices' ORDER BY updated_at DESC LIMIT 100",allowed)
+   return send(billing=billing,totals=totals,agenda=label(agenda[:500]),more=len(agenda)>500,today=today)
+  if mode in ('sales','performance'):
+   where="r.base IN ("+marks(allowed)+") AND r.kind IN ('opportunities','proposals')"
+   args=allowed[:]
+   if mode=='performance':where+=" AND o.record_id IS NOT NULL"
+   if mode=='sales':
+    where+=" AND r.status NOT IN ('Arquivado','Perdido','Cancelado','Descartado','Importado','Concluído')"
+    if q.get('q'):
+     where+=" AND r.title LIKE %s";args.append('%'+clean(q['q'],100)+'%')
+   data=rows("SELECT r.id,r.base,r.kind,r.company_id,r.title,r.status,r.amount,r.due_date,o.stage,o.payload FROM records r LEFT JOIN record_operations o ON o.record_id=r.id AND o.base=r.base WHERE "+where+" ORDER BY r.updated_at DESC,r.id LIMIT 2001",args)
+   products={(p['base'],p['id']):p['title'] for p in rows("SELECT base,id,title FROM records WHERE "+area+" AND kind='products'",allowed)}
+   for r in data:
+    blob=r.pop('payload');op=unpack(blob) if blob else {}
+    r['product']=products.get((r['base'],op.get('product_id')),'')
+   return send(items=label(data[:2000]),more=len(data)>2000)
+  if mode=='profile':
+   ident=clean(q.get('id',''),64);require(ident,400,'Empresa obrigatória.')
+   ids=company_members(c,source,ident)
+   where=area+' AND company_id IN ('+marks(ids)+')'
+   args=allowed+ids
+   history=rows("SELECT base,id,title,status,LEFT(body,1200) body,"+NOTE_DAY+" day FROM records WHERE "+where+" AND kind='notes' ORDER BY day DESC,updated_at DESC LIMIT 40",args)
+   upcoming=rows("SELECT base,id,title,kind,due_date FROM records WHERE "+where+" AND kind IN ('notes','tasks') AND due_date<>'' AND "+active+" ORDER BY due_date LIMIT 10",args)
+   sales=rows("SELECT r.base,r.kind,r.id,r.title,r.amount,r.status,o.payload FROM records r LEFT JOIN record_operations o ON o.record_id=r.id AND o.base=r.base WHERE r."+where.replace(' AND company_id',' AND r.company_id')+" AND r.kind IN ('proposals','opportunities') ORDER BY r.updated_at DESC LIMIT 100",args)
+   names={(p['base'],p['id']):p['title'] for p in rows("SELECT base,id,title FROM records WHERE "+area+" AND kind='products'",allowed)}
+   for r in sales:
+    blob=r.pop('payload');r['product']=names.get((r['base'],unpack(blob).get('product_id') if blob else None),'')
+   return send(history=history,agenda=upcoming,sales=sales)
+  if mode=='files':
+   files=rows("SELECT f.id,f.filename,f.created_at,f.bytes_n,f.parent_id,f.kind,f.base,CASE WHEN f.kind='companies' THEN f.parent_id ELSE r.company_id END company_id FROM crm_files f LEFT JOIN records r ON r.base=f.base AND r.id=f.parent_id WHERE f."+area+" ORDER BY f.created_at DESC LIMIT 1001",allowed)
+   tasks=rows("SELECT id,base,title,company_id,due_date FROM records WHERE "+area+" AND kind='tasks' AND title LIKE %s AND "+active+" ORDER BY due_date LIMIT 200",allowed+['Vencimento · %'])
+   return send(items=label(files[:1000]),more=len(files)>1000,alerts=label(tasks))
+  if mode in ('map','directory','radar'):
+   where='p.base IN ('+marks(sources)+') AND NOT EXISTS (SELECT 1 FROM company_alias ca WHERE ca.base=p.base AND ca.source_id=p.id)'
+   args=sources[:]
+   for k in ('state','city','sector'):
+    if q.get(k):
+     where+=' AND p.'+k+('=%s' if k=='state' else ' LIKE %s')
+     args.append(clean(q[k],100) if k=='state' else '%'+clean(q[k],100)+'%')
+   if q.get('q'):
+    where+=' AND (p.name LIKE %s OR p.legal_name LIKE %s OR p.document LIKE %s)'
+    args+=['%'+clean(q['q'],100)+'%']*3
+   if mode=='map':
+    return send(items=rows("SELECT UPPER(TRIM(p.state)) uf,COUNT(*) n FROM companies p WHERE "+where+" GROUP BY UPPER(TRIM(p.state))",args))
+   if mode=='radar':where+=" AND (COALESCE(p.email,'')<>'' OR COALESCE(p.phone,'')<>'')"
+   days=int(q.get('days') or 0);require(days in (0,30,60,90,180,365),400,'Intervalo inválido.')
+   if days:
+    cutoff=(datetime.date.fromisoformat(today)-datetime.timedelta(days=days)).isoformat()
+    for src in sources:
+     ar=[a for a in allowed if AREA_SOURCE[a]==src]
+     where+=" AND (p.base<>%s OR NOT EXISTS (SELECT 1 FROM records rr WHERE rr.base IN ("+marks(ar)+") AND rr.company_id=p.id AND rr.kind='notes' AND COALESCE((SELECT activity_date FROM record_operations ro WHERE ro.record_id=rr.id AND ro.base=rr.base),DATE(rr.updated_at))>=%s))"
+     args.extend([src]+ar+[cutoff])
+   off=pagination(q)
+   items=rows("SELECT p.id,p.base,p.name,p.legal_name,p.state,p.city,p.sector FROM companies p WHERE "+where+" ORDER BY p.base,p.id LIMIT 51 OFFSET %s",args+[off])
+   for r in items:r['base']=next(a for a in allowed if AREA_SOURCE[a]==r['base'])
+   return send(items=items[:50],more=len(items)>50)
+  require(False,400,'Consulta inválida.')
+
  def product_catalog(self,c,user,base,query,body):
   require(self.command=='GET',405,'Método inválido.')
   keys={catalog_id(base,k):k for k,t,d in TERRASAN_PRODUCTS}
