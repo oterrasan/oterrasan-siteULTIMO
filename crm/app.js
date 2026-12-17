@@ -35,7 +35,8 @@ function hReset(a){base=a;current=null;returnTo=null;agendaReturn=null;listScrol
 function hOpen(page='home',filters={}){current=null;hubPage=page;hubFilter=filters;view='hub';entityRoute();return render()}
 function hSelect(){return '<select id="hx-area" aria-label="Filtrar por origem"><option value="">Todas as origens</option>'+hAreas().map(a=>'<option value="'+esc(a)+'" '+(a===scopeArea?'selected':'')+'>'+esc(hName(a))+'</option>').join('')+'</select>'}
 function hShell(){
- $('#content').innerHTML='<div class="hx"><div class="hx-nav">'+Object.entries(hNav).map(([k,t])=>'<button data-hgo="'+k+'" aria-pressed="'+(hubPage===k)+'">'+jIcon(k)+t+'</button>').join('')+'</div><div class="hx-head"><h2>'+esc(hNav[hubPage]||({billing:'Faturamento',agenda:'Agenda consolidada',directory:'Empresas',search:'Busca geral'}[hubPage]||'Jarvis'))+'</h2>'+hSelect()+'</div><div id="hx-body" aria-live="polite"><p>Consultando…</p></div></div>';
+ const start=hubPage==='home';
+ $('#content').innerHTML='<div class="hx'+(start?' start-screen':'')+'"><div class="hx-nav">'+Object.entries(hNav).map(([k,t])=>'<button data-hgo="'+k+'" aria-pressed="'+(hubPage===k)+'">'+jIcon(k)+t+'</button>').join('')+(start?hSelect():'')+'</div><div class="hx-head"><h2>'+esc(hNav[hubPage]||({billing:'Faturamento',agenda:'Agenda consolidada',directory:'Empresas',search:'Busca geral'}[hubPage]||'Jarvis'))+'</h2>'+(start?'':hSelect())+'</div><div id="hx-body" aria-live="polite"><p>Consultando…</p></div></div>';
  $('#hx-area').onchange=e=>{scopeArea=e.target.value;if(scopeArea)hReset(scopeArea);hOpen(hubPage,{...hubFilter,offset:0})};
 }
 const hClosed=['Concluído','Concluída','Cancelado','Arquivado','Perdido','Descartado','Importado','Contratado'];
@@ -61,14 +62,47 @@ function hAgenda(d,all){
  (arr.length?hRows(['Prazo','Atividade','Empresa','Origem','Calendário'],arr.slice(0,all?500:7).map(r=>[jDue(r.due_date,d.today),hRecord(r),r.company_id?hCompany(r):'—',jBadge(r.base,false),hBtn('Adicionar ao calendário','calendar',r.id)])):'<div class="j-clear">'+jIcon('tasks')+'Nenhuma pendência neste período.</div>')+
  '<div class="j-schedule-end">'+(d.more?'Mostrando parte dos compromissos. ':'')+hBtn('Abrir agenda completa','fullagenda',f)+'</div></section>'
 }
+function jSkyline(){
+ const towers=[[48,132,38],[93,105,31],[140,128,47],[198,80,46],[250,108,42],[310,54,55],[383,92,39],[432,40,44],[491,91,42],[542,61,59],[182,146,48],[283,119,55],[364,106,46],[451,128,41],[535,110,53]];
+ return '<svg aria-hidden="true" class="start-sky" viewBox="0 0 640 200" preserveAspectRatio="xMaxYMax slice"><defs><pattern id="jsgrid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="currentColor" stroke-opacity=".16"/></pattern></defs><path fill="url(#jsgrid)" d="M0 0H640V200H0z"/><g stroke="currentColor" stroke-width=".85" fill="none">'+towers.map(([x,y,w],i)=>{
+ const lines=Array.from({length:Math.floor((200-y)/8)},(_,n)=>'M'+x+' '+(y+n*8)+'l'+w+' -12 22 9').join('');
+ return '<g opacity="'+(i<5?'.45':'.9')+'"><path fill="var(--navy)" d="M'+x+' 210V'+y+'l'+w+' -12 22 9V210Z"/><path d="M'+(x+w)+' '+(y-12)+'V210'+lines+'" opacity=".62"/><path d="M'+(x+9)+' '+(y-2)+'V210M'+(x+w-9)+' '+(y-10)+'V210"/></g>'
+ }).join('')+'<path d="M60 200Q260 139 385 155T660 114M95 200Q260 146 385 162T660 121" stroke-width="2"/><path stroke-dasharray="3 6" d="M143 110L310 54 432 40 542 61 630 16"/></g>'+[[310,54],[432,40],[542,61]].map(([x,y])=>'<circle fill="white" cx="'+x+'" cy="'+y+'" r="2.5"/>').join('')+'</svg>'
+}
+function jStart(d,sum,active){
+ const first=String(user?.name||'').trim().split(/\s+/)[0],date=new Date(d.today+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+ const bins={today:[],late:[],future:[]};
+ for(const r of d.agenda)bins[r.due_date===d.today?'today':r.due_date<d.today?'late':'future'].push(r);
+ const count=k=>Number(d.counts?.[k]??bins[k].length);
+ const phrase=(n,one,many)=>num(n)+' '+(n===1?one:many);
+ const lead=count('today')?phrase(count('today'),'compromisso hoje','compromissos hoje'):'Sem compromissos hoje';
+ const rest=count('late')?phrase(count('late'),'pendência em atraso','pendências em atraso'):'Nenhuma pendência em atraso';
+ const intro='<section class="start-hero">'+jSkyline()+'<div><time>'+esc(date)+'</time><h1>Olá'+(first?', '+esc(first):'')+'.</h1><p>'+lead+' <span>·</span> '+rest+'</p><div class="start-actions">'+(writable()?'<button data-hnew="proposals">'+jIcon('plus')+'Nova proposta</button>':'')+'<button data-hgo="directory">'+jIcon('search')+'Consultar empresas</button></div></div></section>';
+ const btn=(k,t)=>'<button data-start-tab="'+k+'" aria-pressed="'+(k==='any')+'">'+t+(k==='any'?'':' <b>'+num(count(k))+'</b>')+'</button>';
+ const agenda='<section class="start-panel start-plan">'+jHeading('tasks','Prioridades','<button class="start-link" data-hfullagenda="any">Abrir agenda →</button>')+'<div class="start-tabs" role="group" aria-label="Filtrar compromissos">'+btn('any','Resumo')+btn('today','Hoje')+btn('late','Atrasos')+btn('future','Próximos')+'</div><div id="start-list">'+jStartRows(d,'any')+'</div></section>';
+ const metric=(title,n,target,icon)=>'<button data-hgo="'+target+'">'+jIcon(icon)+'<span>'+title+'</span><strong>'+num(n)+'</strong></button>';
+ const amount=(label,n,target)=>'<button class="start-value" data-hgo="'+target+'"><span>'+label+'</span><strong>'+money(n)+'</strong></button>';
+ const summary='<section class="start-panel start-sales">'+jHeading('market','Resumo comercial','<button class="start-link" data-hgo="performance">Resultados →</button>')+
+ '<div class="start-metrics">'+metric('Propostas em aberto',sum('proposals',active),'sales','proposals')+metric('Oportunidades',sum('opportunities',active),'sales','productivity')+'</div>'+
+ amount('Previsão bruta em propostas',sum('proposals',active,'v'),'sales')+amount('Propostas contratadas',sum('proposals',s=>s==='Contratado','v'),'performance')+amount('Faturamento lançado',sum('invoices',s=>s==='Concluído','v'),'billing')+'</section>';
+ return intro+'<div class="start-grid">'+agenda+summary+'</div><section class="start-follow">'+jIcon('contacts')+'<div><b>Retomar contatos</b><span>Empresas sem relato nos últimos</span></div><div>'+[30,60,90].map(n=>hBtn(n+' dias','days',n)).join('')+'</div></section>'
+}
+function jStartRows(d,period){
+ const group=r=>r.due_date===d.today?'today':r.due_date<d.today?'late':'future';
+ const bins=['today','late','future'].map(key=>d.agenda.filter(r=>group(r)===key).sort((a,b)=>a.due_date.localeCompare(b.due_date)));
+ const items=period==='any'?[...bins.map(a=>a[0]).filter(Boolean),...bins.flatMap(a=>a.slice(1))].slice(0,5).sort((a,b)=>bins.findIndex(x=>x.includes(a))-bins.findIndex(x=>x.includes(b))):d.agenda.filter(r=>group(r)===period).sort((a,b)=>a.due_date.localeCompare(b.due_date));
+ if(!items.length)return '<div class="start-empty">'+jIcon('tasks')+'<strong>Nenhuma pendência neste período</strong><button class="start-link" data-hfullagenda="any">Consultar agenda completa →</button></div>';
+ const labels={today:'Hoje',late:'Em atraso',future:'Próximo'};
+ const rows=items.map(r=>'<article class="start-event '+group(r)+'"><div class="start-when"><b>'+labels[group(r)]+'</b><time>'+hDay(r.due_date).slice(0,5)+'</time></div><div class="start-info">'+hRecord(r)+'<div>'+(r.company_id?hCompany(r):'<span>Sem empresa vinculada</span>')+' · '+esc(hName(r.base))+'</div></div><button class="start-cal" data-hcalendar="'+esc(r.id)+'" aria-label="Adicionar ao calendário" title="Adicionar ao calendário">'+jIcon('tasks')+'</button></article>').join('');
+ const n=period==='any'?['today','late','future'].reduce((a,k)=>a+Number(d.counts?.[k]||0),0):Number(d.counts?.[period]||0);
+ return rows+(n>items.length?'<button class="start-link" data-hfullagenda="'+period+'">Ver todos os '+num(n)+' compromissos →</button>':'')
+}
 function hHome(d){
  const sum=(kind,test,key='n')=>d.totals.filter(r=>r.kind===kind&&test(r.status)).reduce((n,r)=>n+Number(r[key]||0),0),active=s=>!hClosed.includes(s);
  if(hubPage==='billing')return '<p>Faturamento registrado manualmente. Somente lançamentos concluídos entram no total.</p>'+hBtn('Registrar faturamento','invoice')+hRows(['Data','Descrição','Origem','Valor','Situação'],d.billing.map(r=>[hDay(r.due_date),hRecord({...r,kind:'invoices'}),esc(hName(r.base)),money(r.amount),esc(r.status)]));
  if(hubPage==='agenda')return hAgenda(d,true);
 
- return jHeading('productivity','Prioridades','<time>'+esc(new Date(d.today+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}))+'</time>')+'<div class="hx-stats j-work">'+hMetric('Hoje',num(d.counts?.today??d.agenda.filter(r=>r.due_date===d.today).length),'agenda')+hMetric('Atrasados',num(d.counts?.late??d.agenda.filter(r=>r.due_date<d.today).length),'late')+hMetric('Propostas em aberto',num(sum('proposals',active)),'sales')+hMetric('Oportunidades',num(sum('opportunities',active)),'sales')+'</div>'+
- jHeading('market','Resumo comercial','<span>Valores acumulados</span>')+'<div class="hx-stats hx-3 j-money">'+hMetric('Faturamento lançado',money(sum('invoices',s=>s==='Concluído','v')),'billing')+hMetric('Contratos em propostas',money(sum('proposals',s=>s==='Contratado','v')),'performance')+hMetric('Previsão bruta em propostas',money(sum('proposals',active,'v')),'sales')+'</div>'+
- '<div class="hx-actions j-quick"><b>Sem relato recente</b>'+[30,60,90].map(n=>hBtn(n+' dias','days',n)).join('')+hGo('Consultar empresas','directory')+hBtn('Nova proposta','new','proposals')+'</div>'+hAgenda(d,false)
+ return jStart(d,sum,active)
 }
 const hSteps=['Prospecção','Contato','Negociação','Proposta','Contratação'];
 function hStep(r){return r.status==='Contratado'?'Contratação':hSteps.includes(r.stage)?r.stage:r.kind==='proposals'?'Proposta':r.stage==='Oportunidade'?'Negociação':'Prospecção'}
@@ -165,7 +199,7 @@ async function hRender(request){
  if(page==='assistant'){$('#hx-body').innerHTML=hAssistant();$('#hx-ask').onsubmit=e=>{e.preventDefault();hAsk(e.target.question.value)};return}
  if(['communication','search'].includes(page))return hSearch(request);
  const mode=['agenda','billing'].includes(page)?'home':page;
- const d=await api('hub',{mode,area:scopeArea,...(mode==='home'?{period:'today'}:{}),...hubFilter});
+ const d=await api('hub',{mode,area:scopeArea,...(mode==='home'?{period:'today'}:{}),...hubFilter,...(page==='home'?{period:'briefing'}:{})});
  if(request!==renderSequence)return;hubData=d;
  $('#hx-body').innerHTML=mode==='home'?hHome(d):mode==='map'?hMap(d):mode==='files'?hFiles(d):['sales','performance'].includes(mode)?hSales(d):hDirectory(d);
  
@@ -225,6 +259,13 @@ function hPDF(r){
  doc.open();doc.write('<!doctype html><meta charset="utf-8"><title>Proposta Grupo Terrasan</title><style>@page{size:A4;margin:19mm}body{font:14px/1.55 Arial;color:#182e43}header{border-bottom:3px solid #126650;padding-bottom:20px;letter-spacing:2px;font-weight:bold}small{float:right}h1{font-size:28px;margin:32px 0}p{white-space:pre-wrap;overflow-wrap:anywhere}b{display:inline-block;min-width:145px}section{border-top:1px solid #cad9d7;padding:18px 0;font-size:20px;color:#126650;break-inside:avoid}footer{font-size:12px;margin-top:45px;color:#44596a}</style><header>GRUPO TERRASAN <small>'+hDay(localDay())+'</small></header><h1>'+esc(r.title)+'</h1>'+blocks.map(([k,v])=>'<p><b>'+k+'</b>'+esc(v)+'</p>').join('')+'<p>'+esc(r.body)+'</p><section>Valor da proposta · <strong>'+money(r.amount)+'</strong></section><footer>Grupo Terrasan · www.grupoterrasan.com.br</footer>');doc.close();frame.contentWindow.onafterprint=()=>frame.remove();frame.contentWindow.focus();frame.contentWindow.print();setTimeout(()=>frame.remove(),90000)
 }
 
+document.addEventListener('click',e=>{
+ const tab=e.target.closest('[data-start-tab]');if(!tab||view!=='hub'||hubPage!=='home')return;
+ const p=tab.dataset.startTab;
+ for(const b of tab.parentElement.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b===tab));
+ $('#start-list').innerHTML=jStartRows(hubData,p);
+ const full=$('.start-plan [data-hfullagenda]');if(full)full.dataset.hfullagenda=p;
+});
 async function hAction(b){
  const x=b.dataset;
  if(x.hsalearea){base=x.hsalearea;$('#modal').close();if(x.hkind==='products')return openRecord(x.hsku,'products');return editRecord({operation:{product_id:x.hsku}},x.hkind)}

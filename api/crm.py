@@ -703,6 +703,13 @@ class handler(BaseHTTPRequestHandler):
    counts=rows("SELECT SUM(due_date=%s) today,SUM(due_date<%s) late,SUM(due_date>%s) future FROM records WHERE "+area+" AND kind IN ('tasks','notes') AND due_date<>'' AND "+active,[today,today,today]+allowed)[0]
    op={"today":"=","late":"<","future":">"}.get(q.get("period"))
    period=" AND due_date"+op+"%s" if op else ""
+   if q.get('period')=='briefing':
+    parts=[];params=[]
+    for comparator in ('=','<','>'):
+     parts.append("(SELECT base,id,kind,title,due_date,company_id FROM records WHERE "+area+" AND kind IN ('tasks','notes') AND due_date<>'' AND "+active+" AND due_date"+comparator+"%s ORDER BY due_date,id LIMIT 5)")
+     params.extend(allowed+[today])
+    agenda=rows(' UNION ALL '.join(parts),params)
+    return send(counts=counts,totals=totals,agenda=label(agenda),today=today,billing=[],more=False)
    agenda=rows("SELECT base,id,kind,title,due_date,company_id FROM records WHERE "+area+" AND kind IN ('tasks','notes') AND due_date<>'' AND "+active+period+" ORDER BY due_date,id LIMIT 501",allowed+([today] if op else []))
    billing=rows("SELECT id,base,title,amount,due_date,status FROM records WHERE "+area+" AND kind='invoices' ORDER BY updated_at DESC LIMIT 100",allowed)
    return send(counts=counts,billing=billing,totals=totals,agenda=label(agenda[:500]),more=len(agenda)>500,today=today)
