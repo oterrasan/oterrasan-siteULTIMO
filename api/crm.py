@@ -185,7 +185,7 @@ class handler(BaseHTTPRequestHandler):
     origins=set(os.environ.get('CRM_ALLOWED_ORIGINS','https://www.grupoterrasan.com.br,https://grupoterrasan.com.br').split(','))
     require(self.headers.get('Origin') in origins,403,'Origem não autorizada.')
     require(self.headers.get('Content-Type','').split(';')[0]=='application/json',415,'Envie JSON.')
-    length=int(self.headers.get('Content-Length','0'));require(0<length<=(1600000 if action in ('documents','records','review_seed') else 65536),413,'Requisição muito grande.')
+    length=int(self.headers.get('Content-Length','0'));require(0<length<=(1600000 if action in ('documents','records') else 65536),413,'Requisição muito grande.')
     body=json.loads(self.rfile.read(length));require(isinstance(body,dict),400,'Requisição inválida.')
    db=connect()
    with db.cursor() as c:
@@ -209,21 +209,6 @@ class handler(BaseHTTPRequestHandler):
     require(is_current_master(user),401,'Entre para acessar o CRM.')
     user['bases']=parse_bases(user['bases'])
     if user['role']=='admin':user['bases']=list(BASES)
-    if action=='review_seed':
-     require(self.command=='POST' and user['role']=='admin',403,'Sem acesso.')
-     require(hashlib.sha256(json.dumps(body,sort_keys=True,separators=(',',':')).encode()).hexdigest()=='1f4bf1d50b5257ea57ef2be7f12cbc5e242280e71f90672361e444338da95ddf',400,'Arquivo inválido.')
-     db.begin()
-     try:
-      vals=[(str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis-review/'+b+'/'+i)),'review_'+b,i,h,user['id']) for b,i,h in body['rows']]
-      for j in range(0,len(vals),800):
-       batch=vals[j:j+800]
-       c.execute("INSERT IGNORE INTO records(id,base,kind,company_id,title,status,created_by) VALUES "+','.join(["(%s,%s,'company_review',%s,%s,'review',%s)"]*len(batch)),[x for row in batch for x in row])
-      c.execute("SELECT COUNT(*) n FROM records WHERE base IN ('review_construtoras','review_fornecedores') AND kind='company_review'")
-      n=c.fetchone()['n'];require(n==8177,409,'Total divergente.')
-      db.commit()
-     except Exception:
-      db.rollback();raise
-     return self.send(200,{'count':n})
     if action=='logout':
      require(self.command=='POST',405,'Método inválido.');c.execute('DELETE FROM sessions WHERE token_hash=%s',(digest,));return self.send(200,{'ok':True},self.cookie('',0))
     if action=='session':return self.send(200,{'user':user,'bases':{b:BASES[b] for b in user['bases'] if b in BASES}})
@@ -370,6 +355,12 @@ class handler(BaseHTTPRequestHandler):
     return self.send(200,row)
    offset=pagination(query);q=clean(query.get('q',''),100).strip();where='base=%s';args=[base]
    if iscompany:where+=' AND NOT EXISTS (SELECT 1 FROM company_alias ca WHERE ca.base=companies.base AND ca.source_id=companies.id)'
+   review_base='review_'+base
+   scope=query.get('scope','all') if iscompany and query.get('suggest')!='1' else 'all'
+   require(scope in ('clean','review','all'),400,'Filtro de empresas inválido.')
+   if scope!='all':
+    where+=(" AND NOT EXISTS " if scope=='clean' else " AND EXISTS ")+"(SELECT 1 FROM records rv WHERE rv.base=%s AND rv.kind='company_review' AND rv.company_id=companies.id)"
+    args.append(review_base)
    if q:
     search_fields=['name','legal_name','document','email','phone'] if iscompany else ['name','email','phone']
     whole_phone=phone_digits(q) if ' ' in q else ''
@@ -433,6 +424,10 @@ class handler(BaseHTTPRequestHandler):
      row.update(owner=assignment.get('owner_name','Não identificado na extração'),owner_source=assignment.get('source_kind'),owner_snapshot_at=assignment.get('snapshot_at'))
    if iscompany and rows:
     ids=[r['id'] for r in rows];marks=','.join(['%s']*len(ids))
+    if scope!='clean' and query.get('suggest')!='1':
+     c.execute("SELECT company_id,title FROM records WHERE base=%s AND kind='company_review' AND company_id IN ("+marks+")",[review_base,*ids])
+     reasons={r['company_id']:r['title'] for r in c.fetchall()}
+     for row in rows:row['review_reason']=reasons.get(row['id'],'')
     c.execute('SELECT COALESCE(a.target_id,l.company_id) company_id,COUNT(DISTINCT p.id) total FROM company_contacts l LEFT JOIN company_alias a ON a.base=l.base AND a.source_id=l.company_id JOIN contacts p ON p.base=l.base AND p.id=l.contact_id WHERE l.base=%s AND l.company_id IN (SELECT source_id FROM company_alias WHERE base=%s AND target_id IN ('+marks+') UNION SELECT id FROM companies WHERE base=%s AND id IN ('+marks+')) GROUP BY COALESCE(a.target_id,l.company_id)',[base,base]+ids+[base]+ids);counts={r['company_id']:r['total'] for r in c.fetchall()}
     for row in rows:row['contact_count']=counts.get(row['id'],0)
    if not iscompany and rows:

@@ -104,3 +104,5 @@ footer{font-size:10px;padding:4px;color:#334d5b}footer a{color:#11624f;text-deco
 .contacts-list .group-header td{background:#edf1f6;border-top:1px solid #bac6d4}
 .contacts-list .group-header button.link{font-weight:bold}
 @media(max-width:580px){.owner-summary table{min-width:440px}.contact-index button{min-width:25px;min-height:26px}}
+
+.company-filters{display:flex;gap:3px;flex-wrap:wrap}.company-filters button[aria-pressed=true]{background:#355474;color:white;border-color:#355474}.companies-list .review-reason{display:block;color:#804600;font-weight:bold;margin-top:2px}
