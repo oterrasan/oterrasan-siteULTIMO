@@ -10,7 +10,7 @@ async function api(action,params={},data,method='POST',signal){
  const result=await r.json();if(!r.ok){if(r.status===401&&action!=='login')showLogin();throw Error(result.error||'Não foi possível concluir.');}return result;
 }
 function notice(text){$('#notice').textContent=text;$('#notice').hidden=false;setTimeout(()=>$('#notice').hidden=true,5000);}
-function showLogin(){renderSequence++;$('#workspace').hidden=true;$('#login').hidden=false;}
+function showLogin(){deskInstance?.close();deskInstance=null;deskArgs=null;renderSequence++;$('#workspace').hidden=true;$('#login').hidden=false;}
 
 // Jarvis — painel do master. Cada edição usa a origem do registro.
 let scopeArea='',hubPage='home',hubFilter={},hubData={},hubSerial=0,hubContact=null,hubProfile=null;
@@ -85,7 +85,7 @@ function jStart(d,sum,active){
  const summary='<section class="start-panel start-sales">'+jHeading('market','Resumo comercial','<button class="start-link" data-hgo="performance">Resultados →</button>')+
  '<div class="start-metrics">'+metric('Propostas em aberto',sum('proposals',active),'sales','proposals')+metric('Oportunidades',sum('opportunities',active),'sales','productivity')+'</div>'+
  amount('Previsão bruta em propostas',sum('proposals',active,'v'),'sales')+amount('Propostas contratadas',sum('proposals',s=>s==='Contratado','v'),'performance')+amount('Faturamento lançado',sum('invoices',s=>s==='Concluído','v'),'billing')+'</section>';
- return intro+'<div class="start-grid">'+agenda+summary+'</div><section class="start-follow">'+jIcon('contacts')+'<div><b>Retomar contatos</b><span>Empresas sem relato nos últimos</span></div><div>'+[30,60,90].map(n=>hBtn(n+' dias','days',n)).join('')+'</div></section>'
+ return intro+'<div class="jd-short"><button data-desk="queue">Iniciar atendimentos</button><button data-desk="studio">Studio</button><button data-desk="meet">Reuniões</button><button data-desk="library">Biblioteca</button><button data-desk="tools">Ferramentas</button></div><div class="start-grid">'+agenda+summary+'</div><section class="start-follow">'+jIcon('contacts')+'<div><b>Retomar contatos</b><span>Empresas sem relato nos últimos</span></div><div>'+[30,60,90].map(n=>hBtn(n+' dias','days',n)).join('')+'</div></section>'
 }
 function jStartRows(d,period){
  const group=r=>r.due_date===d.today?'today':r.due_date<d.today?'late':'future';
@@ -111,13 +111,14 @@ function hSales(d){
  if(hubPage==='performance'){
   const groups=new Map();
   for(const r of d.missing||[]){const v=groups.get("Sem produto vinculado")||[0,0,0,0];v[r.kind==="proposals"?0:1]+=Number(r.n);if(r.kind==="proposals"&&r.status==="Contratado"){v[2]+=Number(r.n);v[3]+=Number(r.v)}groups.set("Sem produto vinculado",v)}
+  for(const r of d.groups||[]){const k=r.product||'Sem produto vinculado',v=groups.get(k)||[0,0,0,0];v[r.kind==='proposals'?0:1]+=Number(r.n);if(r.kind==='proposals'&&r.status==='Contratado'){v[2]+=Number(r.n);v[3]+=Number(r.v)}groups.set(k,v)}
   for(const r of d.items){const k=r.product||'Sem produto vinculado',v=groups.get(k)||[0,0,0,0];v[r.kind==='proposals'?0:1]++;if(r.kind==='proposals'&&r.status==='Contratado'){v[2]++;v[3]+=Number(r.amount)}groups.set(k,v)}
   return s+'<p>Registros agrupados por produto. Os registros antigos sem vínculo ficam separados.</p>'+hRows(['Produto','Propostas','Oportunidades','Contratos','Valor contratado'],[...groups].map(([k,v])=>[esc(k),...v.slice(0,3),money(v[3])]))
  }
  s='<div class="hx-actions">'+(Number(hubFilter.offset)?hBtn('Anterior','page','-150'):'')+'Página '+(1+Number(hubFilter.offset||0)/150)+' · valores desta página'+(d.more?hBtn('Próxima','page','150'):'')+'</div>';
  return '<form id="hx-search"><input name="q" placeholder="Buscar por título" aria-label="Título" value="'+esc(hubFilter.q)+'"><button>Buscar</button>'+hBtn('Nova oportunidade','new','opportunities')+hBtn('Nova proposta','new','proposals')+'</form>'+s+'<div class="hx-board">'+hSteps.map((stage,i)=>{
  const rows=d.items.filter(r=>hStep(r)===stage);
- return '<section data-drop="'+i+'"><b>'+stage+' · '+rows.length+'</b><small>'+money(rows.reduce((v,r)=>v+Number(r.amount||0),0))+'</small>'+rows.map(r=>'<article draggable="true" data-drag="'+esc(r.id)+'">'+hRecord(r)+'<small>'+esc(r.company_name||r.product||hName(r.base))+'</small>'+money(r.amount)+'<select data-move="'+esc(r.id)+'" aria-label="Etapa de '+esc(r.title)+'">'+hSteps.map((t,j)=>'<option value="'+j+'" '+(j===i?'selected':'')+'>'+t+'</option>').join('')+'</select></article>').join('')+'</section>'
+ return '<section data-drop="'+i+'"><b>'+stage+' · '+rows.length+'</b><small>'+money(rows.reduce((v,r)=>v+Number(r.amount||0),0))+'</small>'+rows.map(r=>'<article draggable="true" data-drag="'+esc(r.id)+'">'+hRecord(r)+'<small>'+esc(r.company_name||r.product||hName(r.base))+'</small>'+money(r.amount)+'<small>'+(r.status==='Contratado'?jStatus(r.status):r.due_date?jDue(r.due_date):'Sem prazo')+'</small><select data-move="'+esc(r.id)+'" aria-label="Etapa de '+esc(r.title)+'">'+hSteps.map((t,j)=>'<option value="'+j+'" '+(j===i?'selected':'')+'>'+t+'</option>').join('')+'</select></article>').join('')+'</section>'
  }).join('')+'</div>'
 }
 async function hMove(id,to){
@@ -181,7 +182,7 @@ async function hSearch(request){
  (term?hRows(['Cadastro','Origem','Canais',''],results.map((r,i)=>[type==='proposals'?hRecord(r):type==='companies'?hCompany(r):hBtn(r.name||'Contato','contact',r.id,hOrigin(r)),esc(hName(r.base)),hChannels(r,type==='companies'?r.id:r.companies?.length===1?r.companies[0].id:'',r.base,type==='contacts'?r.id:''),type==='companies'?hBtn('Registrar contato','log',i):''])):'')
 }
 function hAssistant(){
- return '<p>Pesquisa em português nos cadastros do grupo. Informe setor, estado e período sem atendimento.</p><form id="hx-ask"><input name="question" required size="58" placeholder="Construtoras de São Paulo sem contato há 6 meses"><button>Pesquisar</button></form><div class="hx-actions">'+['Construtoras de São Paulo sem contato há 6 meses','Empresas no RJ sem contato há 30 dias','Agenda de hoje','Propostas em aberto'].map(x=>hBtn(x,'ask',x)).join('')+'</div><p>Para resumir os relatos e preparar uma abordagem, abra a ficha da empresa.</p>'
+ return '<div class="hx-actions"><button data-desk="studio">Redigir e traduzir</button><button data-desk="meet">Reuniões</button><button data-desk="queue">Atendimentos</button></div><p>Pesquisa em português nos cadastros do grupo. Informe setor, estado e período sem atendimento.</p><form id="hx-ask"><input name="question" required size="58" placeholder="Construtoras de São Paulo sem contato há 6 meses"><button>Pesquisar</button></form><div class="hx-actions">'+['Construtoras de São Paulo sem contato há 6 meses','Empresas no RJ sem contato há 30 dias','Agenda de hoje','Propostas em aberto'].map(x=>hBtn(x,'ask',x)).join('')+'</div><p>Para resumir os relatos e preparar uma abordagem, abra a ficha da empresa.</p>'
 }
 function hAsk(q){
  const s=q.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
@@ -195,12 +196,24 @@ function hAsk(q){
  return hOpen('directory',{state,sector,days,q:state||sector||days?'':q})
 }
 async function hRender(request){
+ if(hubPage==='desk'){
+  $('#content').innerHTML=title('Central Jarvis')+'<div id="hx-body" class="hx">Carregando…</div>';
+  const m=await getDesk();if(request===renderSequence)m.mount(deskArgs?.tab||'studio',deskArgs?.extra);deskArgs=null;return
+ }
  hShell();const page=hubPage;
  if(page==='assistant'){$('#hx-body').innerHTML=hAssistant();$('#hx-ask').onsubmit=e=>{e.preventDefault();hAsk(e.target.question.value)};return}
  if(['communication','search'].includes(page))return hSearch(request);
  const mode=['agenda','billing'].includes(page)?'home':page;
- const d=await api('hub',{mode,area:scopeArea,...(mode==='home'?{period:'today'}:{}),...hubFilter,...(page==='home'?{period:'briefing'}:{})});
- if(request!==renderSequence)return;hubData=d;
+ const d=await api('hub',{mode,area:scopeArea,...(mode==='performance'?{aggregate:1}:{}),...(mode==='home'?{period:'today'}:{}),...hubFilter,...(page==='home'?{period:'briefing'}:{})});
+ if(request!==renderSequence)return;
+ if(mode==='performance'&&d.groups){
+  for(let offset=2000;d.more;offset+=2000){
+   const next=await api('hub',{mode,area:scopeArea,aggregate:1,offset});
+   if(request!==renderSequence)return;
+   d.groups.push(...next.groups);d.more=next.more
+  }
+ }
+ hubData=d;
  $('#hx-body').innerHTML=mode==='home'?hHome(d):mode==='map'?hMap(d):mode==='files'?hFiles(d):['sales','performance'].includes(mode)?hSales(d):hDirectory(d);
  
 }
@@ -404,16 +417,42 @@ communication:'M3 4h18v13H9l-6 4zM7 9h10m-10 4h6',
 search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M15 15l6 6',plus:'M5 12h14M12 5v14'};
 function jIcon(k){const d=jPaths[k]||jPaths[{performance:'reports',files:'registry',agenda:'tasks'}[k]];return d?'<svg aria-hidden="true" class="ji" viewBox="0 0 24 24"><path d="'+d+'"/></svg>':''}
 function jBadge(a,both){const supplier=hName(a)==='Fornecedores';return '<span class="j-badge '+(both?'dual':supplier?'supplier':'buyer')+'">'+(both?'Comprador e fornecedor':supplier?'Fornecedor':'Comprador')+'</span>'}
+let deskInstance=null,deskModule=null,deskArgs=null;
+async function getDesk(){
+ if(!deskInstance){
+  const m=await (deskModule??=import('/crm/desk.js?v=1712-18'));
+  deskInstance??=m.createDesk({api,esc,money,num,day:hDay,localDay,notice,access:()=>({id:user.id,name:user.name,scope:scopeArea}),open:async(a,k,id)=>{
+   if(!bases[a]||!['companies','contacts','notes','proposals','tasks'].includes(k))throw Error('Origem indisponível.');
+   if(['companies','contacts'].includes(k)){deskInstance.close();hReset(a);view=k;buildMenu();return detail(id)}
+   base=a;return openRecord(id,k)
+  }})
+ }
+ return deskInstance
+}
+function goDesk(tab,extra){deskArgs={tab,extra};return hOpen('desk')}
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('button[data-desk]');if(!b||!master())return;
+ try{
+  const tab=b.dataset.desk;
+  if(tab==='favorite'){const r=current,a=base,k=view;return await (await getDesk()).favorite(r,a,k)}
+  if(tab==='write'&&current)return goDesk('studio',{title:'Contato · '+(current.name||''),company:current.id,source:base,phone:current.phone,email:current.email,name:view==='contacts'?current.name:'',text:view==='companies'&&hubProfile?hSummary(hubProfile.history):''});
+  return goDesk(tab)
+ }catch(err){notice(err.message)}
+});
+document.addEventListener('keydown',e=>{
+ if(!(e.ctrlKey||e.metaKey)||e.key.toLowerCase()!=='k'||!user||!master()||$('#workspace').hidden||$('#modal').open||$('#history-modal').open)return;
+ e.preventDefault();goDesk('search')
+});
 function buildMenu(){
  const items=['companies','contacts','products','proposals','market','tasks','productivity','tickets','support','reports','registry','users','groups','settings'];
- $('#menu').innerHTML=items.filter(k=>k!=='users'||master()).map(k=>{
+ $('#menu').innerHTML=(master()?'<button data-desk="search" title="Ctrl ou Command + K">'+jIcon('search')+'Busca geral</button><button data-desk="studio" '+(view==='hub'&&hubPage==='desk'?'class="active"':'')+'>'+jIcon('assistant')+'Central Jarvis</button>':'')+items.filter(k=>k!=='users'||master()).map(k=>{
  const channels=k==='support'&&supportChannelOptions(base).length?supportChannelOptions(base):[''];
  return channels.map(c=>{const active=view===k&&(!c||c===(recordFilters.canal||channels[0]));
  return '<button data-view="'+k+'" data-channel="'+c+'" '+(active?'class="active" aria-current="page"':'')+'>'+jIcon(k)+names[k]+(c?' '+c:'')+'</button>'}).join('')
  }).join('');
  hHeader();
 }
-async function render(){entityRoute();const request=++renderSequence;buildMenu();$('#content').innerHTML=title(names[view])+'<div class="body-pad" role="status">Carregando…</div>';try{
+async function render(){deskInstance?.close();entityRoute();const request=++renderSequence;buildMenu();$('#content').innerHTML=title(names[view])+'<div class="body-pad" role="status">Carregando…</div>';try{
  if(view==='hub')return await hRender(request);
  if(view==='registry'){
  $('#content').innerHTML=title('Cadastro')+'<div class="toolbar">'+['companies','contacts','products','notes','pipeline','opportunities','competitors','dashboard'].map(k=>'<button data-view="'+k+'">'+names[k]+'</button>').join('')+'</div>';return;}
@@ -495,7 +534,7 @@ async function detail(id){const request=++renderSequence;const r=await api(view,
  const section=t=>'<div class="section-title j-section" id="'+(t==='Endereço'?'j-address':t==='Dados cadastrais'?'j-data':'j-main')+'">'+jIcon(t==='Endereço'?'map':t==='Dados cadastrais'?'registry':'companies')+t+'</div>';
  const profile=company?section('Ficha da empresa')+fields([['Nome fantasia',r.name],['Responsável',r.owner],...(r.owner_source==='archive'?[['Responsável registrado em',String(r.owner_snapshot_at||'').slice(0,10).split('-').reverse().join('/')]]:[])])+section('Endereço')+fields(address.map(([k,v])=>[k,unique(v)]))+section('Dados cadastrais')+fields([['Razão social',r.legal_name],['CNPJ',r.document],['Setor',r.sector],['Telefone',r.phone],['E-mail',r.email],...more]):fields(entityFields.contacts.map(([k,l])=>[l,r[k]]))+(more.length?'<details class="body-pad"><summary>Informações adicionais do cadastro de origem</summary>'+fields(more)+'</details>':'');
   const linkedSection=company?'<div id="company-contacts">'+contactPanel(r.contacts||[])+'</div>':'<div class="section-title">Empresas vinculadas</div>'+table(['Empresa','Cidade','UF'],(r.companies||[]).map(p=>`<tr><td><button class="link" data-linked="companies" data-linked-id="${esc(p.id)}">${esc(p.name)}</button></td><td>${esc(p.city)}</td><td>${esc(p.state)}</td></tr>`));
- $('#content').innerHTML=title(r.name)+`<div class="j-identity"><span class="record-id">ID do cadastro: <strong>${esc(r.id)}</strong></span>${company?jBadge(base,new Set((r.family||[]).map(p=>p.source)).size>1):''}${company?'<div class="j-jumps" role="group" aria-label="Seções da empresa"><button data-jump="j-main">Ficha</button><button data-jump="j-address">Endereço</button><button data-jump="j-data">Dados cadastrais</button><button data-jump="company-history">Relatos</button><button data-jump="company-contacts">Contatos</button></div>':''}</div><div class="toolbar"><button data-action="back">${company&&agendaReturn?'Voltar à agenda':(!company&&returnTo&&returnTo.view==='companies')?'Voltar à empresa':'Voltar à lista'}</button>${master()?'<button data-action="edit-entity">Editar cadastro</button>':''}${company?`<button data-doc-kind="companies" data-parent="${esc(r.id)}">Anexos da empresa</button>`:master()?`<button data-privacy="${esc(r.id)}">Privacidade</button>`:''}${view==='companies'&&master()?'<button data-op="merge-company">Mesclar empresas</button><button data-action="add-contact">Novo contato vinculado</button><button data-op="link-contact">Vincular contato existente</button>':''}${view==='companies'&&writable()?'<button data-related="proposals">Propostas</button><button data-related="tasks">Agenda</button><button data-related="tickets">Chamados</button>':''}</div>${profile}`;
+ $('#content').innerHTML=title(r.name)+`<div class="j-identity"><span class="record-id">ID do cadastro: <strong>${esc(r.id)}</strong></span>${company?jBadge(base,new Set((r.family||[]).map(p=>p.source)).size>1):''}${company?'<div class="j-jumps" role="group" aria-label="Seções da empresa"><button data-jump="j-main">Ficha</button><button data-jump="j-address">Endereço</button><button data-jump="j-data">Dados cadastrais</button><button data-jump="company-history">Relatos</button><button data-jump="company-contacts">Contatos</button></div>':''}</div><div class="toolbar"><button data-action="back">${company&&agendaReturn?'Voltar à agenda':(!company&&returnTo&&returnTo.view==='companies')?'Voltar à empresa':'Voltar à lista'}</button>${master()?'<button data-action="edit-entity">Editar cadastro</button><button data-desk="favorite">Favoritar</button><button data-desk="write">Redigir mensagem</button>':''}${company?`<button data-doc-kind="companies" data-parent="${esc(r.id)}">Anexos da empresa</button>`:master()?`<button data-privacy="${esc(r.id)}">Privacidade</button>`:''}${view==='companies'&&master()?'<button data-op="merge-company">Mesclar empresas</button><button data-action="add-contact">Novo contato vinculado</button><button data-op="link-contact">Vincular contato existente</button>':''}${view==='companies'&&writable()?'<button data-related="proposals">Propostas</button><button data-related="tasks">Agenda</button><button data-related="tickets">Chamados</button>':''}</div>${profile}`;
  if(view==='companies'){
  if(master()&&bases?.construcompras){hubProfile=null;$('#content .toolbar')?.insertAdjacentHTML('afterend','<div class="hx" id="hx-profile">Consultando relacionamento…</div>');hProfile(r,request)}
  $('#content').insertAdjacentHTML('beforeend',mergedProfiles(r.merged_companies));

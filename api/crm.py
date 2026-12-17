@@ -306,6 +306,46 @@ class handler(BaseHTTPRequestHandler):
        if r['found'] is None:dangling+=1
        else:links.add((families[src,r['company_id']][0],src,r['contact_id']))
      return self.send(200,{'digest':hashlib.sha256(json.dumps(summary,separators=(',',':')).encode()).hexdigest(),'members':seen,'groups':len(set(g[0] for g in families.values())),'links':len(links),'missing_contacts':dangling})
+    if action=='desk':
+     require(is_current_master(user) and self.command in ('GET','POST'),403,'Acesso restrito.')
+     uid=str(user['id'])
+     bucket='jarvis_desk'
+     if self.command=='GET':
+      c.execute("SELECT id,title,company_id,status,updated_at,body FROM records WHERE base=%s AND kind='desk_item' AND created_by=%s ORDER BY updated_at DESC,id LIMIT 501",(bucket,uid))
+      result=c.fetchall()
+      if query.get('id'):
+       c.execute("SELECT id,title,status,updated_at,body FROM records WHERE id=%s AND base=%s AND kind='desk_item' AND created_by=%s",(query['id'],bucket,uid))
+       result=c.fetchall()
+      for row in result:
+       data=json.loads(row.pop('body'))
+       row.update(data=data['value'] if query.get('id') else {k:data['value'].get(k) for k in ('title','type','due','company','source')},rev=data['rev'])
+      return self.send(200,{'items':result[:500],'more':len(result)>500})
+     ident=clean(body.get('id') or str(uuid.uuid4()),36)
+     require(len(ident)==36 and isinstance(body.get('data'),dict),400,'Item inválido.')
+     payload=body['data'];title=clean(payload.get('title'),160)
+     require(title and payload.get('type') in ('studio','model','note','favorite','query','field','reminder','plan'),400,'Informe o título e o tipo.')
+     version=str(uuid.uuid4())
+     doc=json.dumps(dict(value=payload,rev=version),ensure_ascii=False,separators=(',',':'))
+     require(len(doc.encode())<=42000,400,'Reduza o tamanho deste documento.')
+     db.begin()
+     try:
+      c.execute("SELECT body FROM records WHERE id=%s AND base=%s AND kind='desk_item' AND created_by=%s FOR UPDATE",(ident,bucket,uid))
+      previous=c.fetchone()
+      require((json.loads(previous['body'])['rev'] if previous else None)==body.get('rev'),409,'Versão alterada. Reabra a biblioteca antes de salvar.')
+      state='trash' if payload.get('trash') else 'active'
+      if previous:
+       c.execute("UPDATE records SET title=%s,status=%s,body=%s,updated_at=UTC_TIMESTAMP() WHERE id=%s AND base=%s AND created_by=%s",(title,state,doc,ident,bucket,uid))
+      else:
+       c.execute("INSERT INTO records(id,base,kind,title,status,body,created_by) VALUES(%s,%s,'desk_item',%s,%s,%s,%s)",(ident,bucket,title,state,doc,uid))
+      self.audit(c,user,'desk_'+state,ident)
+      db.commit()
+     except Exception:
+      db.rollback();raise
+     return self.send(200,{'id':ident,'rev':version})
+    if action=='desk_history':
+     require(is_current_master(user) and self.command=='GET',403,'Restrito.')
+     c.execute("SELECT action,entity,created_at FROM audit_log WHERE user_id=%s ORDER BY created_at DESC LIMIT 100",(user['id'],))
+     return self.send(200,{'items':c.fetchall()})
     if action=='hub':return self.hub(c,user,base,query)
     if action=='product_catalog':return self.product_catalog(c,user,base,query,body)
     if action=='records':return self.records(c,user,base,query,body)
@@ -721,14 +761,21 @@ class handler(BaseHTTPRequestHandler):
     where+=" AND r.status NOT IN ('Arquivado','Perdido','Cancelado','Descartado','Importado','Concluído')"
     if q.get('q'):
      where+=" AND r.title LIKE %s";args.append('%'+clean(q['q'],100)+'%')
-   position=pagination(q) if mode=='sales' else 0
+   position=pagination(q)
    page_size=150 if mode=='sales' else 2000
    data=rows("SELECT r.id,r.base,r.kind,r.company_id,r.title,r.status,r.amount,r.due_date,o.stage,o.payload FROM records r LEFT JOIN record_operations o ON o.record_id=r.id AND o.base=r.base WHERE "+where+" ORDER BY (r.status='Contratado'),r.updated_at DESC,r.id LIMIT %s OFFSET %s",args+[page_size+1,position])
    products={(p['base'],p['id']):p['title'] for p in rows("SELECT base,id,title FROM records WHERE "+area+" AND kind='products'",allowed)}
    for r in data:
     blob=r.pop('payload');op=unpack(blob) if blob else {}
     r['product']=products.get((r['base'],op.get('product_id')),'')
-   missing=rows("SELECT r.kind,r.status,COUNT(*) n,SUM(r.amount) v FROM records r LEFT JOIN record_operations o ON o.record_id=r.id AND o.base=r.base WHERE r.base IN ("+marks(allowed)+") AND r.kind IN ('proposals','opportunities') AND o.record_id IS NULL GROUP BY r.kind,r.status",allowed) if mode=='performance' else []
+   missing=rows("SELECT r.kind,r.status,COUNT(*) n,SUM(r.amount) v FROM records r LEFT JOIN record_operations o ON o.record_id=r.id AND o.base=r.base WHERE r.base IN ("+marks(allowed)+") AND r.kind IN ('proposals','opportunities') AND o.record_id IS NULL GROUP BY r.kind,r.status",allowed) if mode=='performance' and position==0 else []
+   if mode=='performance' and q.get('aggregate')=='1':
+    grouped={}
+    for r in data[:page_size]:
+     key=(r['product'],r['kind'],r['status'])
+     item=grouped.setdefault(key,dict(product=r['product'],kind=r['kind'],status=r['status'],n=0,v=0))
+     item['n']+=1;item['v']+=r['amount'] or 0
+    return send(items=[],groups=list(grouped.values()),more=len(data)>page_size,missing=missing)
    return send(items=label(data[:page_size]),more=len(data)>page_size,missing=missing)
   if mode=='profile':
    ident=clean(q.get('id',''),64);require(ident,400,'Empresa obrigatória.')
