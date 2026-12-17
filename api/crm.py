@@ -5,6 +5,32 @@ from http.cookies import SimpleCookie
 from urllib.parse import urlparse,parse_qs
 import pymysql
 
+TERRASAN_PRODUCTS=[
+ ('jarvis','Jarvis CRM','Gestão de empresas, contatos, agenda, propostas e oportunidades comerciais.'),
+ ('valor','Portal O Valor Capital','Cobertura de economia, finanças e negócios, com espaços para campanhas e projetos editoriais.'),
+ ('brasil','Portal Brasil On','Notícias e projetos de conteúdo para públicos de diferentes regiões do Brasil.'),
+ ('comunicacao','Comunicação','Planejamento da comunicação institucional e do relacionamento com o público.'),
+ ('midia','Mídia','Planejamento e distribuição de campanhas nos portais e nas redes sociais do grupo.'),
+ ('publicidade','Publicidade','Criação de campanhas, anúncios e projetos publicitários sob medida.'),
+ ('noticias','Notícias','Pautas, entrevistas e reportagens de interesse público.'),
+ ('conteudos','Conteúdos','Produção de artigos, materiais institucionais e séries especiais.'),
+ ('infoprodutos','Infoprodutos','Livros digitais, planilhas automatizadas, calculadoras e projeções financeiras.'),
+ ('tecnologia','Tecnologia','Planejamento de soluções digitais e integração de ferramentas empresariais.'),
+ ('automacao','Automação','Integração de processos e execução de tarefas recorrentes.'),
+ ('ia','Inteligência Artificial','Agentes digitais e assistentes adaptados ao atendimento e à operação.'),
+ ('web','Desenvolvimento Web','Criação de sites institucionais e portais.'),
+ ('sistemas','Sistemas','Desenvolvimento de sistemas personalizados, da concepção à entrega.'),
+ ('lojas','E-commerce','Implantação de lojas virtuais, catálogos e integrações comerciais.'),
+ ('saude','Saúde','Planos de saúde individuais, empresariais e por adesão pela Lions.'),
+ ('protecao','Proteção Financeira','Seguros de vida e garantia de renda para pessoas e profissionais pela Lions.'),
+ ('rc','Responsabilidade Civil','Coberturas de responsabilidade civil para profissionais e empresas pela Lions.'),
+ ('negocios','Negócios','Parcerias comerciais, representação e desenvolvimento de oportunidades.'),
+ ('obras','Construção Civil','Inteligência comercial para construtoras, fornecedores e profissionais do setor.'),
+ ('consultoria','Consultoria','Diagnóstico e planejamento de processos comerciais e soluções digitais.'),
+]
+def catalog_id(base,key):
+ return str(uuid.uuid5(uuid.NAMESPACE_URL,'grupoterrasan.com.br/jarvis/products/'+base+'/'+key))
+
 BASES={'marketing_online':'Marketing Online','sucesso_cliente':'Sucesso do Cliente','lojas_marketplace':'Lojas do Marketplace','construtoras':'Acervo de construtoras','fornecedores':'Acervo de fornecedores'}
 AREA_SOURCE={'marketing_online':'fornecedores','sucesso_cliente':'fornecedores','lojas_marketplace':'fornecedores'}
 AREA_OWNER={'marketing_online':'AECWEB','sucesso_cliente':'Sucesso do Cliente','lojas_marketplace':'Lojas do Mkplace'}
@@ -259,6 +285,7 @@ class handler(BaseHTTPRequestHandler):
       c.execute('SELECT COUNT(*) n FROM records WHERE '+where,args);reminders[label]=c.fetchone()['n']
      return self.send(200,{'reminders':reminders,'imports':imports,'records':counts,'other_access':'Empresas e contatos compartilham o cadastro da sua origem. Responsáveis, produtos e atendimentos são separados por área. A migração está em andamento; responsável não identificado indica vínculo ainda não conferido.'})
     if action in {'companies','contacts'}:return self.entities(c,user,base,action,query,body)
+    if action=='product_catalog':return self.product_catalog(c,user,base,query,body)
     if action=='records':return self.records(c,user,base,query,body)
     if action=='reports':
      require(self.command=='GET',405,'Método inválido.')
@@ -480,6 +507,56 @@ class handler(BaseHTTPRequestHandler):
    if area in AREA_SOURCE and iscompany:
     c.execute("INSERT INTO company_area(area,source_base,company_id,owner_name,source_kind,snapshot_at) VALUES(%s,%s,%s,%s,'manual',UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE owner_name=VALUES(owner_name),source_kind='manual',snapshot_at=UTC_TIMESTAMP()",(area,base,ident,area_owner))
   self.audit(c,user,'save_'+table,area+':'+ident);c.connection.commit();return self.send(200,{'ok':True,'id':ident})
+ def product_catalog(self,c,user,base,query,body):
+  require(self.command in ('GET','POST'),405,'Método inválido.')
+  if self.command=='POST':
+   require(user['role']=='admin' and body.get('catalog')=='terrasan',403,'Restrito ao administrador.')
+   areas=[a for a in BASES if a in user['bases'] and a in AREA_SOURCE]
+   rows=[]
+   c.connection.begin()
+   try:
+    for area in areas:
+     c.execute("SELECT title FROM records WHERE base=%s AND kind='products'",(area,))
+     existing={r['title'].strip().casefold() for r in c.fetchall()}
+     rows.extend((catalog_id(area,key),area,title,description,user['id']) for key,title,description in TERRASAN_PRODUCTS if title.casefold() not in existing)
+    if rows:
+     c.execute("INSERT INTO records(id,base,kind,title,body,status,created_by,amount) VALUES "+','.join(["(%s,%s,'products',%s,%s,'Aberto',%s,0)"]*len(rows))+" ON DUPLICATE KEY UPDATE id=id",[v for r in rows for v in r])
+    c.connection.commit()
+   except Exception:
+    c.connection.rollback();raise
+   return self.send(200,{'areas':len(areas),'catalog':len(TERRASAN_PRODUCTS)})
+  keys={catalog_id(base,k):k for k,t,d in TERRASAN_PRODUCTS}
+  titles={t.casefold():k for k,t,d in TERRASAN_PRODUCTS}
+  order={k:n for n,(k,t,d) in enumerate(TERRASAN_PRODUCTS)}
+  c.execute("SELECT id,title,body,status,amount FROM records WHERE base=%s AND kind='products' ORDER BY title,id",(base,))
+  items=c.fetchall()
+  for r in items:r['key']=keys.get(r['id'],titles.get(r['title'].strip().casefold(),'other'))
+  items.sort(key=lambda r:order.get(r['key'],999))
+  if query.get('options')=='1':return self.send(200,{'items':[{'id':r['id'],'title':r['title']} for r in items]})
+  lookup={r['id']:r for r in items}
+  clients={i:set() for i in lookup}
+  for r in items:r.update(proposals=0,opportunities=0,contracted=0,clients=0)
+  selected=query.get('product','')
+  linked=[]
+  c.execute("SELECT r.id,r.title,r.kind,r.status,r.amount,r.company_id,o.payload FROM record_operations o JOIN records r ON r.id=o.record_id AND r.base=o.base WHERE o.base=%s AND r.kind IN ('proposals','opportunities') ORDER BY r.updated_at DESC,r.id",(base,))
+  for row in c.fetchall():
+   pid=unpack(row.pop('payload')).get('product_id')
+   if pid not in lookup:continue
+   product=lookup[pid];product[row['kind']]+=1
+   if row['status']=='Contratado':
+    if row['company_id']:clients[pid].add(row['company_id'])
+    if row['kind']=='proposals':product['contracted']+=row['amount'] or 0
+   if selected==pid:linked.append(row)
+  for pid,r in lookup.items():r['clients']=len(clients[pid])
+  if linked:
+   ids=list({r['company_id'] for r in linked if r['company_id']})
+   companies={}
+   if ids:
+    c.execute("SELECT id,name,legal_name FROM companies WHERE base=%s AND id IN ("+','.join(['%s']*len(ids))+")",[AREA_SOURCE.get(base,base)]+ids)
+    companies={r['id']:r['name'] or r['legal_name'] for r in c.fetchall()}
+   for r in linked:r['company_name']=companies.get(r['company_id'],'')
+  return self.send(200,{'items':items,'linked':linked})
+
  def records(self,c,user,base,query,body):
   kind=query.get('kind','');require(kind in KINDS,400,'Área inválida.')
   if self.command=='GET':
