@@ -445,6 +445,22 @@ class handler(BaseHTTPRequestHandler):
   uid=str(user['id'])
   config=json.loads(os.environ.get('JARVIS_SOCIAL_ACCOUNTS','{}')).get(uid,{})
   action=clean(body.get('op',''),40)
+  link=action=='link_page'
+  if link or not config.get('instagram'):
+   import base64
+   from cryptography.fernet import Fernet,InvalidToken
+   key=hmac.new(os.environ['CRM_DB_PASSWORD'].encode(),('jarvis/instagram/v1/'+uid).encode(),hashlib.sha256).digest()
+   vault=Fernet(base64.urlsafe_b64encode(key))
+   slot=str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis/instagram/v1/'+uid))
+   c.execute("SELECT body FROM records WHERE id=%s AND base='jarvis_social' AND kind='social_account' AND created_by=%s",(slot,uid))
+   saved=c.fetchone()
+   if link:
+    require(not saved and not config.get('instagram'),409,'Instagram já conectado.')
+    require(body.get('net')=='instagram' and isinstance(body.get('token'),str) and re.fullmatch('[a-zA-Z0-9_.-]{40,4096}',body['token']),400,'Autorização inválida.')
+    config['instagram']=dict(account=body.get('account'),label='@oterrasan',token=body['token'],driver='facebook',version='v23.0')
+   elif saved:
+    try:config['instagram']=json.loads(vault.decrypt(saved['body'].encode()))
+    except InvalidToken:raise APIError(409,'Reconecte o Instagram.')
   def configured(k):
    cfg=config.get(k) or {}
    return bool(cfg.get('token') and cfg.get('account') and cfg.get('label'))
@@ -455,7 +471,7 @@ class handler(BaseHTTPRequestHandler):
   cfg=config[net];ig=net=='instagram';account=cfg['account']
   require(isinstance(account,str) and (re.fullmatch(r'[0-9]+',account) if ig else re.fullmatch(r'urn:li:(person|organization):[A-Za-z0-9_-]+',account)),409,'Confira a conta configurada.')
   def graph(path,data=None):
-   con=http.client.HTTPSConnection('graph.instagram.com' if ig else 'api.linkedin.com',timeout=8)
+   con=http.client.HTTPSConnection(('graph.facebook.com' if cfg.get('driver')=='facebook' else 'graph.instagram.com') if ig else 'api.linkedin.com',timeout=8)
    headers={'Authorization':'Bearer '+cfg['token'],'Accept':'application/json'}
    if not ig:headers.update({'LinkedIn-Version':cfg.get('version','202609'),'X-Restli-Protocol-Version':'2.0.0'})
    content=None
@@ -469,6 +485,14 @@ class handler(BaseHTTPRequestHandler):
     return json.loads(raw) if raw else {'id':res.getheader('x-restli-id')}
    except (OSError,http.client.HTTPException,ValueError):raise APIError(502,'Sem confirmação da rede. Verifique a publicação antes de repetir.')
    finally:con.close()
+  if link:
+   page=graph('me?fields=instagram_business_account%7Bid,username%7D').get('instagram_business_account') or {}
+   require(page.get('id')==account and page.get('username')=='oterrasan',403,'Perfil divergente.')
+   graph(account+'/media?fields=id&limit=1')
+   encrypted=vault.encrypt(json.dumps(cfg).encode()).decode()
+   c.execute("INSERT INTO records(id,base,kind,title,status,body,created_by) VALUES(%s,'jarvis_social','social_account',%s,'active',%s,%s)",(slot,cfg['label'],encrypted,uid))
+   self.audit(c,user,'instagram_connected',slot)
+   return self.send(200,{'ok':True,'name':cfg['label']})
   def numeric(v):
    require(isinstance(v,str) and re.fullmatch('[0-9]{1,64}',v),400,'ID inválido.')
    return v
