@@ -136,6 +136,9 @@ def canonical_company(c,base,ident):
  c.execute('SELECT target_id FROM company_alias WHERE base=%s AND source_id=%s',(base,ident));alias=c.fetchone()
  return alias['target_id'] if alias else ident
 
+def identity_sig(r):
+ return hashlib.sha256(json.dumps({**r,'payload':r['payload'].hex()},sort_keys=True,default=json_value).encode()).hexdigest()
+
 def company_members(c,base,ident):
  ident=canonical_company(c,base,ident)
  c.execute('SELECT source_id FROM company_alias WHERE base=%s AND target_id=%s',(base,ident))
@@ -303,6 +306,31 @@ class handler(BaseHTTPRequestHandler):
        if r['found'] is None:dangling+=1
        else:links.add((families[src,r['company_id']][0],src,r['contact_id']))
      return self.send(200,{'digest':hashlib.sha256(json.dumps(summary,separators=(',',':')).encode()).hexdigest(),'members':seen,'groups':len(set(g[0] for g in families.values())),'links':len(links),'missing_contacts':dangling})
+    if action=='membership_check':
+     require(self.command=='POST' and is_current_master(user) and user['role']=='admin',403,'Restrito.')
+     ids=body.get('ids',[])
+     require(0<len(ids)<=400 and all(a in ('construtoras','fornecedores') and isinstance(i,str) for a,i in ids),400,'Lista inválida.')
+     result=[]
+     for src in ('construtoras','fornecedores'):
+      keys=sorted(i for a,i in ids if a==src)
+      if not keys:continue
+      marks=','.join(['%s']*len(keys))
+      c.execute("SELECT * FROM companies WHERE base=%s AND id IN ("+marks+")",[src]+keys)
+      table={r['id']:r for r in c.fetchall()}
+      c.execute("SELECT company_id,COUNT(*) n FROM company_contacts WHERE base=%s AND company_id IN ("+marks+") GROUP BY company_id",[src]+keys)
+      nums={r['company_id']:r['n'] for r in c.fetchall()}
+      c.execute("SELECT source_id,target_id FROM company_alias WHERE base=%s AND (source_id IN ("+marks+") OR target_id IN ("+marks+"))",[src]+keys+keys)
+      merged={i for r in c.fetchall() for i in r.values()}
+      c.execute("SELECT company_id FROM records WHERE base=%s AND kind='company_review' AND company_id IN ("+marks+")",['review_'+src]+keys)
+      review={r['company_id'] for r in c.fetchall()}
+      for i,r in table.items():
+       p=unpack(r['payload']) or {}
+       r['sig']=identity_sig(r)
+       r.pop('payload')
+       for k in ['site','endereco','numero','complemento','bairro','cep','telefone_2','nome_fantasia']:r[k]=p.get(k,'')
+       r.update(contacts=nums.get(i,0),merged=i in merged,review=i in review)
+       result.append(r)
+     return self.send(200,{'rows':result})
     if action=='hub':return self.hub(c,user,base,query)
     if action=='product_catalog':return self.product_catalog(c,user,base,query,body)
     if action=='records':return self.records(c,user,base,query,body)
