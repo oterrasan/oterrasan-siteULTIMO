@@ -34,7 +34,7 @@ export async function operations(ctx,extra={}){
  const ongoing=plans.filter(r=>!r.data.closed)
  const prefs=items.find(r=>r.data.category==='prefs'),settings=prefs?.data||{}
  const date=v=>new Date(v*1000).toLocaleString('pt-BR')
- const tabs={home:'Prioridades',...Object.fromEntries(Object.entries(kinds).map(([id,k])=>[id,k[0]])),money:'Metas e comissões',pages:'Portal do cliente',field:'Em campo',docs:'Leitura',art:'Artes',config:'Regras e marca'}
+ const tabs={home:'Prioridades',...Object.fromEntries(Object.entries(kinds).map(([id,k])=>[id,k[0]])),money:'Metas e comissões',pages:'Portal do cliente',field:'Em campo',docs:'Leitura',art:'Artes',approval:'Aprovações',config:'Regras e marca'}
  const page=extra.page||extra.item?.data.category||'home'
  const buttons=(obj,attr)=>Object.entries(obj).map(([id,s])=>'<button '+attr+'="'+id+'" aria-pressed="'+(id===page)+'">'+E(s)+'</button>').join('')
  $('#body').innerHTML='<div id="jo"><section><div><small></small><h2>'+E(tabs[page])+'</h2></div>'+btn('new','Novo negócio',true)+'</section><div class="jo-nav">'+buttons(tabs,'data-op')+'</div>'+(data.more?'<p>Recorte dos 500 itens mais recentes da Biblioteca. Os totais consideram somente esse recorte.</p>':'')+'<div id="opBody"></div><p id="opStatus" role="status"></p></div>'
@@ -217,8 +217,36 @@ export async function operations(ctx,extra={}){
    bind('use',()=>go('deal',{create:true,name:val('co').split(' · ')[0],contact:[val('mail'),val('phone')].filter(Boolean).join(' · '),notes:[val('doc'),val('when'),val('co')].join('\n')}))
   })
  }
+ function approval(){
+  const pending=items.filter(r=>r.data.category==='approval').sort((a,b)=>String(a.data.when||'z').localeCompare(b.data.when||'z'))
+  const stages=['Rascunho','Em revisão','Aprovado','Concluído','Arquivado']
+  function editor(item){
+   const d=item?.data||extra
+   view('<h3>Revisão editorial</h3>'+grid(field('subject','Assunto',d.subject)+select('channel','Canal',['Instagram','LinkedIn'])+field('when','Data e hora local previstas',d.when,'datetime-local'))+area('copyText','Texto para publicação',d.text,7)+field('imgUrl','Endereço público da imagem JPEG · Instagram',d.photo,'url')+'<p>O horário cria um lembrete no dia escolhido. Revise a conta e confirme o envio na tela de redes sociais.</p><div class="jd-bar">'+btn('saveDraft','Salvar rascunho')+btn('check','Pedir revisão')+(item&&d.state===1?btn('accept','Aprovar e agendar',true):'')+(d.state===2?btn('sendNow','Revisar na rede',true)+btn('finish','Marcar como concluído'):'')+(item?btn('archive','Arquivar'):'')+btn('previous','Voltar')+'</div><div id="trace"></div>')
+   $('#channel').value=d.channel||'Instagram'
+   $('#trace').innerHTML=(d.log||[]).map(l=>'<p>'+E(l)+'</p>').join('')
+   const values=()=>({subject:val('subject'),channel:val('channel'),when:val('when'),photo:val('imgUrl'),text:val('copyText')})
+   const unchanged=()=>Object.entries(values()).every(([k,v])=>d[k]===v)
+   async function move(state){
+    const v=values()
+    if(!v.text||!v.subject)throw Error('Preencha assunto e texto.')
+    if(state===2&&(!v.when||!unchanged()))throw Error('Salve o horário e as alterações em revisão antes de aprovar.')
+    if(state===3&&!unchanged())throw Error('Envie as mudanças para revisão.')
+    if(v.photo&&!/^https:\/\//i.test(v.photo))throw Error('Use um endereço HTTPS.')
+    const next={...v,type:'plan',source:'ops-v1',category:'approval',title:(stages[state]+' · '+v.channel+' · '+v.subject).slice(0,150),state,due:state===2?v.when.slice(0,10):'',log:[...(d.log||[]),new Date().toLocaleString('pt-BR')+' · '+access().name+' · '+stages[state]].slice(-30)}
+    await persist(next,item);if(alive())go('approval')
+   }
+   ;['saveDraft','check','accept','finish','archive'].forEach((id,i)=>bind(id,()=>move(i)))
+   bind('previous',()=>go('approval'))
+   bind('sendNow',()=>{if(!unchanged())throw Error('Envie as mudanças para revisão.');mount('social',{network:d.channel,text:d.text,photo:d.photo})})
+  }
+  if(extra.item||extra.text)return editor(extra.item)
+  view('<p>Fila editorial do titular. O envio precisa de confirmação em Redes sociais.</p>'+btn('newCopy','Criar conteúdo',true)+pending.map(({data:d},i)=>'<button class="jo-line" data-post="'+i+'"><b>'+E(d.subject)+'</b><span>'+E(stages[d.state])+'</span><span>'+E(d.when?new Date(d.when).toLocaleString('pt-BR'):'Sem data')+'</span><span>'+E(d.channel)+'</span></button>').join(''))
+  bind('newCopy',()=>editor())
+  host.querySelectorAll('[data-post]').forEach(b=>b.onclick=()=>editor(pending[b.dataset.post]))
+ }
  function artwork(){
-  view(grid('<div>'+field('brand','Marca',settings.brand)+area('headline','Título','',3)+area('desc','Texto curto','',4)+field('cta','Chamada')+btn('png','Baixar PNG',true)+btn('socialOps','Levar texto às redes')+'</div><canvas width="1080" height="1080" style="width:100%;max-width:460px"></canvas>'))
+  view(grid('<div>'+field('brand','Marca',settings.brand)+area('headline','Título','',3)+area('desc','Texto curto','',4)+field('cta','Chamada')+btn('png','Baixar PNG',true)+btn('socialOps','Levar texto às redes')+btn('toQueue','Preparar revisão')+'</div><canvas width="1080" height="1080" style="width:100%;max-width:460px"></canvas>'))
   const canvas=$('canvas'),c=canvas.getContext('2d')
   function draw(){
    c.fillStyle='#0c1e36';c.fillRect(0,0,1080,1080);c.fillStyle=settings.color||'#126957';c.beginPath();c.arc(940,120,340,0,Math.PI*2);c.fill()
@@ -236,6 +264,7 @@ export async function operations(ctx,extra={}){
   }
   host.oninput=draw;draw()
   bind('png',()=>{const a=document.createElement('a');a.href=canvas.toDataURL();a.download='arte.png';a.click()})
+  bind('toQueue',()=>go('approval',{subject:val('headline'),text:[val('headline'),val('desc'),val('cta')].join('\n\n')}))
   bind('socialOps',()=>mount('social',{text:[val('headline'),val('desc'),val('cta')].join('\n\n')}))
  }
  if(extra.item&&Object.hasOwn(kinds,page))return edit(page,extra.item)
@@ -245,6 +274,7 @@ export async function operations(ctx,extra={}){
  if(page==='pages')return pages()
  if(page==='field')return visits()
  if(page==='docs')return reader()
+ if(page==='approval')return approval()
  if(page==='art')return artwork()
  dashboard()
 }

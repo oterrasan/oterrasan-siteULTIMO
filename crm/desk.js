@@ -28,7 +28,7 @@ export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,
  }
  const contactView=(r,kind)=>'<b>'+E(r.legal_name||r.name||r.title||'Sem nome')+'</b><small>'+E([r.company_name,r.role,r.city,r.status,r.email,r.phone].filter(Boolean).join(' · '))+'</small>';
  async function operations(extra,n){
-  const mod=await import('./operacoes.js?v=1812-2')
+  const mod=await import('./operacoes.js?v=1812-3')
   if(n===generation)return mod.operations({$,val,E,api,btn,field,area,select,bind,access,money,day,localDay,persist,read,mount,open,say,alive:()=>generation===n,saveFile},extra)
  }
  function portfolio(extra,n){return showPortfolio({$,val,E,api,btn,field,area,bind,access,money,day,localDay,persist,read,mount,open,say,alive:()=>generation===n},extra)}
@@ -208,9 +208,12 @@ export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,
   const state=await call('status');if(n!==generation)return;
   const storage='jarvis.editorial.'+access().id;
   let pref={};try{pref=JSON.parse(localStorage.getItem(storage)||'{}')}catch{}
-  $('#body').innerHTML='<div class="jd-bar">'+select('network','Rede',['LinkedIn','Instagram'])+'<b id="connection"></b>'+btn('feed','Publicações')+btn('inbox','Mensagens')+'</div><div id="social-list"></div><section class="jd-editor"><h3>Perfil editorial</h3><p>Use apenas informações públicas da marca. Os dados comerciais da carteira não entram na geração.</p><div class="jd-bar">'+field('brand','Marca',pref.brand)+field('sector','Setor de atuação',pref.sector)+field('audience','Público',pref.audience)+btn('remember','Lembrar neste navegador')+'</div><div class="jd-bar">'+select('goal','Objetivo',['Educar','Gerar oportunidades','Construir autoridade','Divulgar novidade','Estimular conversa'])+select('voice','Tom',['Consultivo','Acessível','Institucional','Técnico'])+btn('ideas','Sugerir pautas')+'</div><div id="ideas"></div>'+area('topic','Tema, fatos verificados e referências públicas','',3)+'<div class="jd-bar">'+btn('generate','Criar post com IA local',true)+btn('structure','Usar modelo sem IA')+'</div>'+area('caption','Revisão do post',extra.text||'',7)+'<p id="chars"></p><div id="picture">'+field('photo','Link público da imagem JPEG para o Instagram','','url')+'</div><div class="jd-bar">'+btn('draft','Salvar no Studio')+btn('clipboard','Copiar texto')+btn('open','Abrir rede')+btn('publish','Revisar publicação',true)+'</div></section>';
+  $('#body').innerHTML='<div class="jd-bar">'+select('network','Rede',['LinkedIn','Instagram'])+'<b id="connection"></b>'+btn('feed','Publicações')+btn('inbox','Mensagens')+'</div><div id="social-list"></div><section class="jd-editor"><h3>Perfil editorial</h3><p>Use apenas informações públicas da marca. Os dados comerciais da carteira não entram na geração.</p><div class="jd-bar">'+field('brand','Marca',pref.brand)+field('sector','Setor de atuação',pref.sector)+field('audience','Público',pref.audience)+btn('remember','Lembrar neste navegador')+'</div><div class="jd-bar">'+select('goal','Objetivo',['Educar','Gerar oportunidades','Construir autoridade','Divulgar novidade','Estimular conversa'])+select('voice','Tom',['Consultivo','Acessível','Institucional','Técnico'])+btn('ideas','Sugerir pautas')+'</div><div id="ideas"></div>'+area('topic','Tema, fatos verificados e referências públicas','',3)+'<div class="jd-bar">'+btn('generate','Criar post com IA local',true)+btn('structure','Usar modelo sem IA')+'</div>'+area('caption','Revisão do post',extra.text||'',7)+'<p id="chars"></p><div id="picture">'+field('photo','Link público da imagem JPEG para o Instagram','','url')+'</div><div class="jd-bar">'+btn('draft','Salvar no Studio')+btn('reviewQueue','Fila de aprovação')+btn('clipboard','Copiar texto')+btn('open','Abrir rede')+btn('publish','Revisar publicação',true)+'</div></section>';
   const net=()=>val('network').toLowerCase(),account=()=>state.accounts[net()],ig=()=>net()==='instagram';
-  const drafts={linkedin:extra.text||'',instagram:''};let last=net();
+  if(extra.network==='Instagram')$('#network').value='Instagram'
+  if(extra.photo)$('#photo').value=extra.photo
+  bind('reviewQueue',()=>mount('operations',{page:'approval',text:val('caption'),channel:val('network'),subject:val('topic')||val('sector'),photo:val('photo')}))
+  const drafts={linkedin:ig()?'':extra.text||'',instagram:ig()?extra.text||'':''};let last=net();
   function count(){$('#chars').textContent=Array.from(val('caption')).length+' / '+(ig()?2200:3000)+' caracteres'}
   function refresh(){
    drafts[last]=$('#caption').value;last=net();$('#caption').value=drafts[last];count();
