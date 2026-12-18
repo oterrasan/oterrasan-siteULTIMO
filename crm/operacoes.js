@@ -1,3 +1,5 @@
+import {agenda,calendar} from './agenda-ops.js?v=1812-5'
+import {learn,signals} from './projecao.js?v=1812-5'
 import {extendForm,workStatus} from './setores.js?v=1812-4'
 const kinds={
  obra:['Obras','Fase atual','Local da obra','Comprador responsável','Orçamento','Início previsto','Fundação|Estrutura|Instalações|Acabamento|Entrega'],
@@ -44,7 +46,7 @@ export async function operations(ctx,extra={}){
  const ongoing=plans.filter(r=>!r.data.closed)
  const prefs=items.find(r=>r.data.category==='prefs'),settings=prefs?.data||{}
  const date=v=>new Date(v*1000).toLocaleString('pt-BR')
- const tabs={home:'Prioridades',...Object.fromEntries(Object.entries(kinds).map(([id,k])=>[id,k[0]])),money:'Metas e comissões',pages:'Portal do cliente',field:'Em campo',docs:'Leitura',art:'Artes',approval:'Aprovações',config:'Regras e marca'}
+ const tabs={home:'Prioridades',...Object.fromEntries(Object.entries(kinds).map(([id,k])=>[id,k[0]])),money:'Metas e comissões',agenda:'Calendário',pages:'Portal do cliente',field:'Em campo',docs:'Leitura',art:'Artes',approval:'Aprovações',config:'Regras e marca'}
  const page=extra.page||extra.item?.data.category||'home'
  const buttons=(obj,attr)=>Object.entries(obj).map(([id,s])=>'<button '+attr+'="'+id+'" aria-pressed="'+(id===page)+'">'+E(s)+'</button>').join('')
  $('#body').innerHTML='<div id="jo"><section><div><small></small><h2>'+E(tabs[page])+'</h2></div>'+btn('new','Novo negócio',true)+'</section><div class="jo-nav">'+buttons(tabs,'data-op')+'</div>'+(data.more?'<p>Recorte dos 500 itens mais recentes da Biblioteca. Os totais consideram somente esse recorte.</p>':'')+'<div id="opBody"></div><p id="opStatus" role="status"></p></div>'
@@ -112,24 +114,30 @@ export async function operations(ctx,extra={}){
    }
    if(!d.label||!d.date||!d.owner||(!d.closed&&!d.due)||val('client')&&!client)throw Error('Confira identificação, empresa, responsável e prazos.')
    if(d.date<'2000-01-01'||d.date>'9999-12-31'||!d.closed&&(d.due<'2000-01-01'||d.due>'9999-12-31')||d.value<0||d.value>1e12||d.pct<0||d.pct>100||!Number.isInteger(d.lead)||d.lead<0||d.lead>3650||Math.abs(d.lat)>90||Math.abs(d.lon)>180||(d.lat===null)!==(d.lon===null))throw Error('Confira valores, porcentagens, antecedência e coordenadas.')
+   if(category==='deal'&&(old.initialSignals||!d.closed))d.initialSignals=old.initialSignals||signals(d)
    if(d.closed){d.due='';d.closedOn=old.closedOn||today}
    d.title=[d.label,client?.name,k[0]].filter(Boolean).join(' · ').slice(0,155)
    return d
   }
   bind('store',async()=>{const d=snapshot();item=await persist(d,item);if(live()){notice('Salvo na Biblioteca. '+(d.due?'Lembrete em '+day(d.due):'Sem lembrete pendente.'));$('#opPreview').textContent='Última gravação · '+new Date().toLocaleTimeString('pt-BR')}})
   bind('backOps',()=>go(category))
-  bind('calendar',()=>{const d=snapshot(),start=d.due||d.date;saveFile('jarvis.ics',['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Jarvis//BR','BEGIN:VEVENT','UID:'+(item?.id||crypto.randomUUID())+'@jarvis','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').split('.')[0]+'Z','DTSTART;VALUE=DATE:'+start.replaceAll('-',''),'DTEND;VALUE=DATE:'+shift(start,1).replaceAll('-',''),'SUMMARY:'+clean(d.title).replace(/([\\;,])/g,'\\$1'),'END:VEVENT','END:VCALENDAR',''].join('\r\n'),'text/calendar')})
+  bind('calendar',()=>{const d=snapshot();saveFile('jarvis.ics',calendar([{id:item?.id||crypto.randomUUID(),data:{...d,due:d.due||d.date}}]),'text/calendar')})
   bind('proposal',async()=>{const d=snapshot();item=await persist(d,item);if(live())go('pages',{title:'Proposta · '+d.label,message:['Proposta comercial',d.client?.name,d.topic,d.label,'Valor: '+money(d.value),k[5]+': '+day(d.date),'Condições de pagamento e validade a combinar.'].filter(Boolean).join('\n')})})
  }
  function moneyPanel(){
   const deals=plans.map(r=>r.data).filter(d=>d.category==='deal')
   view('<p>Somente negociações registradas em Operações. Previsão com base na taxa de fechamento histórica de cada responsável.</p>'+grid(field('month','Mês',today.slice(0,7),'month')+field('agent','Responsável (vazio para equipe)')+field('target','Meta em R$',0,'number'))+btn('saveGoal','Salvar meta')+'<div id="totals"></div>')
+  const panel=document.createElement('div')
+  host.append(panel)
   const goal=()=>items.find(r=>r.data.category==='goal'&&r.data.agent===val('agent')&&r.data.month===val('month'))
   function calc(){
    const arr=deals.filter(d=>!val('agent')||d.owner===val('agent')),closed=arr.filter(d=>d.closed&&d.closedOn<=today&&d.closedOn.slice(0,7)<=val('month')),wins=closed.filter(d=>d.stage==='Ganho'&&d.closedOn.startsWith(val('month')))
+   const model=learn(closed)
    const sum=xs=>xs.reduce((a,d)=>a+d.value,0),total=sum(wins),fee=wins.reduce((a,d)=>a+d.value*d.pct/100,0)
    const pending=arr.filter(d=>!d.closed&&d.date.startsWith(val('month')))
    const forecast=pending.map(d=>{const history=closed.filter(v=>v.owner===d.owner);return history.length<5?null:d.value*history.filter(v=>v.stage==='Ganho').length/history.length})
+   panel.innerHTML='<h3>Risco de perda de negociações</h3><p>'+model.count+' encerramentos com dados iniciais. '+(model.predict?'Modelo local comparado com a média em '+model.tested+' encerramentos posteriores. Estimativas experimentais.':model.tested?'A previsão não superou a média histórica. Estimativas individuais ocultas.':'Para testar o modelo são necessários pelo menos 40 encerramentos com datas distintas, ganhos e perdas. Sem estimativa individual por enquanto.')+'</p>'
+   if(model.predict)panel.innerHTML+=pending.map(d=>({d,p:model.predict(d)})).filter(x=>x.p!==null).sort((a,b)=>a.p-b.p).map(({d,p})=>'<p>'+E(d.title)+' · risco estimado de perda '+Math.round((1-p)*100)+'%</p>').join('')
    $('#totals').innerHTML='<div class="jo-stats">'+metric('Negócios ganhos',money(total))+metric('Comissão prevista',money(fee))+metric('Recebido nas vendas ganhas',money(wins.reduce((a,d)=>a+(d.payments||[]).reduce((s,p)=>s+p.amount,0),0)))+metric('Falta para a meta',money(Math.max(0,+val('target')-total)))+metric('Em aberto',money(sum(pending)))+metric('Estimativa com ganhos',forecast.includes(null)?'Histórico insuficiente':money(total+forecast.reduce((a,b)=>a+b,0)))+'</div><p>A estimativa exige 5 encerramentos por responsável com negócios em aberto. A comissão usa a taxa de cada venda ganha.</p>'+wins.map(d=>'<p>'+E(d.title)+' · '+E(d.owner)+' · '+E(money(d.value*d.pct/100))+'</p>').join('')
   }
   $('#month').onchange=$('#agent').oninput=()=>{$('#target').value=goal()?.data.target||0;calc()}
@@ -281,6 +289,7 @@ export async function operations(ctx,extra={}){
  if(extra.item&&Object.hasOwn(kinds,page))return edit(page,extra.item)
  if(extra.create)return edit(page)
  if(page==='config')return config()
+ if(page==='agenda')return agenda({view,btn,field,bind,E,items,today,saveFile,persist,notice,alive,day})
  if(page==='money')return moneyPanel()
  if(page==='pages')return pages()
  if(page==='field')return visits()

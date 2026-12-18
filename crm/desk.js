@@ -28,7 +28,7 @@ export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,
  }
  const contactView=(r,kind)=>'<b>'+E(r.legal_name||r.name||r.title||'Sem nome')+'</b><small>'+E([r.company_name,r.role,r.city,r.status,r.email,r.phone].filter(Boolean).join(' · '))+'</small>';
  async function operations(extra,n){
-  const mod=await import('./operacoes.js?v=1812-4')
+  const mod=await import('./operacoes.js?v=1812-5')
   if(n===generation)return mod.operations({$,val,E,api,btn,field,area,select,bind,access,money,day,localDay,persist,read,mount,open,say,alive:()=>generation===n,saveFile},extra)
  }
  function portfolio(extra,n){return showPortfolio({$,val,E,api,btn,field,area,bind,access,money,day,localDay,persist,read,mount,open,say,alive:()=>generation===n},extra)}
@@ -121,7 +121,7 @@ export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,
     const x=r.data;
     $('#body').innerHTML='<h3>'+E(x.title)+'</h3><div class="jd-bar">'+btn('back','Voltar')+(x.trash?'':btn('edit','Abrir',true))+btn('trash',x.trash?'Restaurar':'Mover para a lixeira')+'</div><p class="prewrap">'+E(x.text||x.company||'')+'</p>';
     bind('back',()=>mount('library'));bind('trash',async()=>{const v=await persist({...x,trash:!x.trash},r);undo=x.trash?null:v;mount('library')});
-    bind('edit',()=>x.source==='ops-v1'?mount('operations',{item:r,page:x.category==='prefs'?'config':x.category==='goal'?'money':x.category}):x.source==='portfolio-v1'?mount('portfolio',{item:r}):x.type==='query'?mount('search',{term:x.title}):x.type==='favorite'?open(x.source,x.entity,x.company):mount('studio',{item:r}))
+    bind('edit',()=>x.source==='ops-v1'&&x.category==='agenda'?mount('studio',{item:r}):x.source==='ops-v1'?mount('operations',{item:r,page:x.category==='prefs'?'config':x.category==='goal'?'money':x.category}):x.source==='portfolio-v1'?mount('portfolio',{item:r}):x.type==='query'?mount('search',{term:x.title}):x.type==='favorite'?open(x.source,x.entity,x.company):mount('studio',{item:r}))
    })
   };
   $('#filter').oninput=draw;$('#scope').onchange=draw;bind('add',()=>mount('studio',{type:'note'}));bind('remind',()=>mount('studio',{type:'reminder'}));$('#undo').hidden=!undo;
@@ -273,7 +273,7 @@ export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,
   $('#body').innerHTML='<div class="jd-bar">'+select('kind','Salvar como',Object.values(kinds))+field('title','Título / assunto',old.title)+field('due','Lembrete',old.due,'date')+'</div><div class="jd-bar">'+select('job','Formato',jobs)+select('tone','Tom',['Profissional','Direto','Formal','Jornalístico','Amigável'])+field('name','Destinatário',old.name)+'</div>'+area('text','Texto ou instruções',old.text,8)+'<div class="jd-bar">'+btn('ai','Redigir com IA local',true)+btn('outline','Aplicar estrutura')+btn('undo','Desfazer edição')+btn('recover','Recuperar rascunho')+btn('save','Salvar na biblioteca',true)+btn('copy','Salvar cópia')+btn('social','Preparar post')+'</div><details><summary>Tradução, arquivos e apresentação</summary><div class="jd-bar">'+select('from','De',languages)+select('to','Para',languages)+btn('translate','Traduzir')+'<label>Importar texto<input id="file" type="file" accept=".txt,.md,.csv"></label>'+btn('txt','Baixar texto')+btn('pdf','Imprimir / PDF')+btn('slides','Apresentação')+btn('offer','Link de proposta')+'</div><div id="share-area" hidden></div></details><details><summary>Preparar envio</summary><div class="jd-bar">'+field('email','E-mail',old.email,'email')+field('phone','WhatsApp com DDI',old.phone)+btn('mail','Abrir e-mail')+btn('wa','Abrir WhatsApp')+btn('clip','Copiar texto')+'</div><p>Revise antes de abrir o aplicativo. O conteúdo será repassado a ele. O envio é manual.</p></details>';
   const choose=(id,v)=>{if(v&&[...$('#'+id).options].some(o=>o.value===v))$('#'+id).value=v};
   choose('kind',kinds[old.type]);choose('job',old.job||(old.type==='note'?'Nota':jobs[0]));choose('tone',old.tone);choose('to','Inglês');
-  const data=()=>({type:Object.keys(kinds).find(k=>kinds[k]===val('kind')),title:val('title'),text:val('text'),job:val('job'),tone:val('tone'),name:val('name'),due:val('due'),company:old.company||'',source:old.source||''});
+  const data=()=>({type:Object.keys(kinds).find(k=>kinds[k]===val('kind')),title:val('title'),text:val('text'),job:val('job'),tone:val('tone'),name:val('name'),due:val('due'),company:old.company||'',source:old.source||'',category:old.category});
   function draft(){try{sessionStorage.setItem(key(),JSON.stringify(data()));say('Rascunho nesta aba. Salve na biblioteca para manter.')}catch{say('Salve na biblioteca para manter.')}}
   $('#body').oninput=draft;
   let past=[];
