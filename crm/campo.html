@@ -2,15 +2,54 @@
 <style>body{font:16px/1.5 system-ui;color:#122f47;background:#f4f7fa;max-width:620px;margin:4vh auto;padding:20px}textarea,input,button,a{display:block;padding:12px;width:100%;box-sizing:border-box;border:1px solid #d4e2ed;border-radius:10px;font:inherit;margin:10px 0}button{background:#126957;color:white;cursor:pointer}small{color:#516880}</style>
 <h1>Jarvis · Caderno de campo</h1>
 <a download="campo.html" href="campo.html">Baixar esta página para trabalhar offline</a>
-<p>Abra a cópia baixada para usar sem rede. A nota fica na memória até você baixar o arquivo protegido. Para levar ao CRM, abra o arquivo aqui e copie a nota para um relato.</p>
+<p>Baixe uma cópia protegida antes de fechar. Para sincronizar, abra o arquivo .jarvis nesta página com internet e confirme o envio à sua Biblioteca.</p><p id="offline"></p>
 <textarea rows="8" placeholder="Empresa, contato, visita e próximos passos"></textarea>
 <input type="password" autocomplete="off" placeholder="Senha de pelo menos 12 caracteres">
 <button>Baixar nota protegida</button>
 <label>Abrir nota protegida<input type="file" accept=".jarvis"></label>
-<small role="status">Guarde a senha. Não há recuperação.</small>
+<button id="dictate">Ditar nota</button><button id="sync">Salvar na Biblioteca do Jarvis</button><small role="status">Guarde a senha. Não há recuperação.</small>
 <script type="module">
 const q=s=>document.querySelector(s),t=q('textarea'),msg=q('small'),enc=new TextEncoder()
-if(location.protocol==='file:')q('a').remove()
+if(location.protocol==='file:'){q('a').remove();q('#sync').remove()}
+else{
+ if(navigator.serviceWorker)navigator.serviceWorker.register('/crm/campo-sw.js',{scope:'/crm/campo.html'}).then(()=>navigator.serviceWorker.ready).then(()=>q('#offline').textContent='Caderno disponível offline neste navegador.').catch(()=>q('#offline').textContent='Baixe o caderno para trabalhar offline.')
+ q('#sync').onclick=async e=>{
+  const btn=e.target,txt=t.value.trim()
+  if(!txt||enc.encode(txt).length>32000){msg.textContent='Informe uma nota de até 32 KB.';return}
+  btn.disabled=true
+  try{
+   async function api(action,data){
+    const r=await fetch('/api/crm?action='+action,{cache:'no-store',method:data?'POST':'GET',headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined})
+    if(r.status===401)throw Error('Entre no Jarvis em outra aba e tente novamente.')
+    const out=await r.json()
+    if(!r.ok)throw Error(out.error||'Não foi possível sincronizar.')
+    return out
+   }
+   const {user,bases}=await api('session'),base=encodeURIComponent(Object.keys(bases)[0])
+   if(!confirm('Salvar esta nota como texto na Biblioteca de '+user.name+'? A senha protege apenas o arquivo baixado.'))return
+   const bytes=await crypto.subtle.digest('SHA-256',enc.encode(JSON.stringify(['field',user.id,txt])))
+   const id='ntf-'+Array.from(new Uint8Array(bytes).slice(0,16),v=>v.toString(16).padStart(2,'0')).join('')
+   const url='desk&base='+base
+   const found=(await api(url+'&id='+id)).items[0]
+   if(found){msg.textContent=found.status==='trash'?'Nota na lixeira. Restaure na Biblioteca.':'Esta nota já foi sincronizada. Confira a Biblioteca.';return}
+   await api(url,{id,data:{title:'Visita · '+txt.split('\n')[0].slice(0,95),source:'field-v1',type:'note',text:txt}})
+   msg.textContent=t.value.trim()===txt?'Nota salva na Biblioteca.':'Versão anterior salva. O texto mudou durante o envio.'
+  }catch(err){msg.textContent='Sem confirmação. Preserve a cópia protegida. '+err.message}
+  finally{btn.disabled=false}
+ }
+}
+let speech
+q('#dictate').onclick=()=>{
+ if(speech){speech.stop();return}
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition
+ if(!SR){msg.textContent='Ditado indisponível. Use o microfone do teclado.';return}
+ if(!confirm('O navegador pode processar áudio online. Inicie somente com autorização das pessoas presentes.'))return
+ speech=new SR();speech.lang='pt-BR';speech.continuous=true
+ speech.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)t.value+=(t.value?' ':'')+e.results[i][0].transcript}
+ speech.onend=()=>{speech=null;q('#dictate').textContent='Ditar nota'}
+ speech.onerror=()=>msg.textContent='Verifique as permissões do microfone e sua conexão.'
+ try{speech.start();q('#dictate').textContent='Parar ditado'}catch{speech.onend()}
+}
 async function key(salt){
  const pass=q('input').value
  if(pass.length<12)throw Error('Use pelo menos 12 caracteres.')

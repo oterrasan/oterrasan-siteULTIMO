@@ -19,4 +19,10 @@
 #jo details{border-top:1px solid #d6e0ea;padding:12px 0}
 #jo summary{cursor:pointer;font-weight:600}
 #jo pre{white-space:pre-wrap;font:inherit}
+#jo .js-sector section{display:block;background:#f5f8fb;padding:16px;margin:14px 0;border:1px solid #e2e9ef;border-radius:12px}
+#jo .js-sector h3{margin:0}
+#jo .js-part{display:flex;align-items:end;gap:9px;flex-wrap:wrap;margin-bottom:8px}
+#jo .js-sector output{display:block;color:var(--jo);font-weight:600;margin-top:8px;overflow-wrap:anywhere}
+#jo .js-part label{min-width:116px;flex:1 1 125px}
+#jo .js-part label:first-child{flex:2 1 145px}
 @media(max-width:800px){#jo .jo-line{grid-template-columns:1fr 1fr}#jo .jo-nav{flex-wrap:nowrap;overflow:auto}#jo .jo-nav button{flex:none}}

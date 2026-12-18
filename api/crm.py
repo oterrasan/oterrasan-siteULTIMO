@@ -366,6 +366,16 @@ class handler(BaseHTTPRequestHandler):
      require(is_current_master(user) and self.command in ('GET','POST'),403,'Acesso restrito.')
      uid=str(user['id'])
      bucket='jarvis_desk'
+     if self.command=='GET' and query.get('ops')=='2':
+      after=clean(query.get('after',''),36)
+      c.execute("SELECT id,status,updated_at,body FROM records WHERE base=%s AND kind='desk_item' AND created_by=%s AND status='active' AND id>%s ORDER BY id LIMIT 41",(bucket,uid,after))
+      batch=c.fetchall();out=[]
+      for row in batch[:40]:
+       doc=json.loads(row.pop('body'))
+       if doc['value'].get('source')=='ops-v1':
+        row.update(data=doc['value'],rev=doc['rev'])
+        out.append(row)
+      return self.send(200,{'items':out,'next':batch[39]['id'] if len(batch)>40 else ''})
      if self.command=='GET':
       c.execute("SELECT id,title,company_id,status,updated_at,body FROM records WHERE base=%s AND kind='desk_item' AND created_by=%s ORDER BY updated_at DESC,id LIMIT 501",(bucket,uid))
       result=c.fetchall()
@@ -976,8 +986,8 @@ class handler(BaseHTTPRequestHandler):
      params.extend(allowed+[today])
     agenda=rows(' UNION ALL '.join(parts),params)
     reminders=[]
-    for doc in rows("SELECT title,body FROM records WHERE base='jarvis_desk' AND kind='desk_item' AND created_by=%s AND status='active' ORDER BY updated_at DESC LIMIT 500",[user['id']]):
-     due=json.loads(doc['body'])['value'].get('due')
+    for doc in rows("SELECT title,JSON_UNQUOTE(JSON_EXTRACT(body,'$.value.due')) AS due FROM records WHERE base='jarvis_desk' AND kind='desk_item' AND created_by=%s AND status='active' AND JSON_UNQUOTE(JSON_EXTRACT(body,'$.value.due')) BETWEEN '2000-01-01' AND %s ORDER BY due,id LIMIT 10",[user['id'],today]):
+     due=doc['due']
      if isinstance(due,str) and '2000-01-01'<=due<=today:reminders.append({'title':doc['title'],'due':due})
     reminders=sorted(reminders,key=lambda x:x['due'])[:10]
     return send(counts=counts,totals=totals,agenda=label(agenda),today=today,billing=[],more=False,reminders=reminders)

@@ -1,3 +1,4 @@
+import {extendForm,workStatus} from './setores.js?v=1812-4'
 const kinds={
  obra:['Obras','Fase atual','Local da obra','Comprador responsável','Orçamento','Início previsto','Fundação|Estrutura|Instalações|Acabamento|Entrega'],
  policy:['Apólices','Ramo','Seguradora','Número da apólice','Prêmio comissionável','Vencimento','Cotação|Vigente|Renovação|Encerrada'],
@@ -27,7 +28,16 @@ export function fields(text){
 export async function operations(ctx,extra={}){
  const {$,val,E,api,btn,field,area,select,bind,access,money,day,localDay,persist,read,mount,open,say,alive,saveFile}=ctx
  const today=localDay(),go=(page,more)=>mount('operations',{page,client:extra.client,...more})
- const data=await api('desk',{ops:1})
+ const data={items:[]}
+ let after=''
+ do{
+  const batch=await api('desk',{ops:2,after})
+  if(!alive())return
+  data.items.push(...batch.items)
+  if(batch.next&&batch.next===after)throw Error('A leitura não avançou. Atualize a tela.')
+  after=batch.next
+ }while(after)
+ data.items.sort((a,b)=>String(b.updated_at||'').localeCompare(String(a.updated_at||'')))
  if(!alive())return
  const items=data.items.filter(r=>r.status==='active'&&r.data.source==='ops-v1')
  const plans=items.filter(r=>Object.hasOwn(kinds,r.data.category))
@@ -48,7 +58,7 @@ export async function operations(ctx,extra={}){
  const clean=s=>String(s).replace(/[\r\n]+/g,' ')
  const phase=d=>d.category==='obra'?['Verificar concreto, aço e fundações','Planejar formas e equipamentos','Confirmar materiais elétricos e hidráulicos','Revisar acabamentos e revestimentos','Conferir documentação e vistoria'][d.step]:d.category==='policy'?'Comparar coberturas, franquias e validade':d.category==='contract'?'Conferir cláusula de reajuste e renovação':d.category==='visit'?'Confirmar horário e local':'Combinar o próximo passo com o cliente'
  function showList(list){
-  $('#opRows').innerHTML=list.map(({data:d},i)=>'<button class="jo-line" data-i="'+i+'"><span><b>'+E(d.title)+'</b><small>'+E([d.stage,d.owner,d.action].filter(Boolean).join(' · '))+'</small><span>'+E(money(d.value))+'</span><span class="'+(d.due&&d.due<=today?'jo-alert':'')+'">'+E(d.closed?'Encerrado':day(d.due))+'</span><b>'+score(d,today)+'/100</b></button>').join('')||'<p>Nenhum registro neste filtro. Crie um negócio ou escolha outra seção.</p>'
+  $('#opRows').innerHTML=list.map(({data:d},i)=>'<button class="jo-line" data-i="'+i+'"><span><b>'+E(d.title)+'</b><small>'+E([d.stage,d.owner,d.action,d.phases?.length?Math.round(workStatus(d.phases,today).percent)+'% executado · '+workStatus(d.phases,today).late.length+' em atraso':''].filter(Boolean).join(' · '))+'</small><span>'+E(money(d.value))+'</span><span class="'+(d.due&&d.due<=today?'jo-alert':'')+'">'+E(d.closed?'Encerrado':day(d.due))+'</span><b>'+score(d,today)+'/100</b></button>').join('')||'<p>Nenhum registro neste filtro. Crie um negócio ou escolha outra seção.</p>'
   $('#opRows').querySelectorAll('button').forEach(b=>b.onclick=()=>edit(list[b.dataset.i].data.category,list[b.dataset.i]))
  }
  function dashboard(){
@@ -73,6 +83,7 @@ export async function operations(ctx,extra={}){
   let client=old.client||extra.client
   view('<h3>'+k[0]+'</h3>'+grid(field('label','Identificação',old.label||extra.name)+field('owner','Responsável',old.owner||access().name)+field('topic',k[1],old.topic)+select('step','Etapa',k[6].split('|'))+field('place',k[2],old.place)+field('ref',k[3],old.ref)+field('contact','Contato para decisão',old.contact||extra.contact)+field('value',k[4]+' (R$)',old.value,'number')+field('pct','Comissão (%)',old.pct??0,'number')+field('date',k[5],old.date,'date')+field('lead','Antecedência em dias',lead,'number')+field('due','Lembrete',old.due,'date'))+'<div class="jd-bar">'+field('client','Vincular empresa',client?.name)+btn('findClient','Buscar empresa')+btn('visitClient','Abrir ficha')+'</div><div id="options"></div>'+field('nextAction','Próxima ação',old.action)+area('details','Escopo, coberturas ou observações',old.text||extra.notes,4)+grid(field('lat','Latitude',old.lat??'','number')+field('lon','Longitude',old.lon??'','number'))+'<div class="jd-bar">'+btn('store','Salvar',true)+btn('backOps','Voltar')+btn('calendar','Calendário (.ics)')+btn('proposal','Preparar proposta')+btn('locate','Minha localização')+'</div><div id="opPreview"></div>')
   const root=$('#label'),live=()=>alive()&&root===$('#label')
+  const extras=extendForm({host,category,old,E,today})
   $('#step').selectedIndex=old.step||0
   const closed=()=>['Ganho','Perdido','Encerrada','Encerrado','Realizada','Cancelada'].includes(val('step'))
   function suggest(){
@@ -93,7 +104,7 @@ export async function operations(ctx,extra={}){
   bind('visitClient',()=>{if(!client)throw Error('Vincule a empresa primeiro.');return open(client.base,'companies',client.id)})
   bind('locate',()=>navigator.geolocation.getCurrentPosition(p=>{if(live()){$('#lat').value=p.coords.latitude;$('#lon').value=p.coords.longitude}},()=>{if(live())notice('Localização indisponível. Informe as coordenadas manualmente.')}))
   const snapshot=()=>{
-   const d={category,type:'plan',source:'ops-v1',client,company:client?.id,step:$('#step').selectedIndex,stage:val('step'),closed:closed(),action:val('nextAction'),text:val('details')}
+   const d={...extras(),category,type:'plan',source:'ops-v1',client,company:client?.id,step:$('#step').selectedIndex,stage:val('step'),closed:closed(),action:val('nextAction'),text:val('details')}
    for(const key of ['label','owner','topic','place','ref','contact','date','due'])d[key]=val(key)
    for(const key of ['lead','value','pct','lat','lon']){
     if($('#'+key).validity.badInput)throw Error('Confira os campos numéricos.')
@@ -105,7 +116,7 @@ export async function operations(ctx,extra={}){
    d.title=[d.label,client?.name,k[0]].filter(Boolean).join(' · ').slice(0,155)
    return d
   }
-  bind('store',async()=>{const d=snapshot();item=await persist(d,item);if(live()){notice('Salvo na Biblioteca. '+(d.due?'Lembrete em '+day(d.due):'Sem lembrete pendente.'));$('#opPreview').textContent='Comissão estimada · '+money(d.value*d.pct/100)}})
+  bind('store',async()=>{const d=snapshot();item=await persist(d,item);if(live()){notice('Salvo na Biblioteca. '+(d.due?'Lembrete em '+day(d.due):'Sem lembrete pendente.'));$('#opPreview').textContent='Última gravação · '+new Date().toLocaleTimeString('pt-BR')}})
   bind('backOps',()=>go(category))
   bind('calendar',()=>{const d=snapshot(),start=d.due||d.date;saveFile('jarvis.ics',['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Jarvis//BR','BEGIN:VEVENT','UID:'+(item?.id||crypto.randomUUID())+'@jarvis','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').split('.')[0]+'Z','DTSTART;VALUE=DATE:'+start.replaceAll('-',''),'DTEND;VALUE=DATE:'+shift(start,1).replaceAll('-',''),'SUMMARY:'+clean(d.title).replace(/([\\;,])/g,'\\$1'),'END:VEVENT','END:VCALENDAR',''].join('\r\n'),'text/calendar')})
   bind('proposal',async()=>{const d=snapshot();item=await persist(d,item);if(live())go('pages',{title:'Proposta · '+d.label,message:['Proposta comercial',d.client?.name,d.topic,d.label,'Valor: '+money(d.value),k[5]+': '+day(d.date),'Condições de pagamento e validade a combinar.'].filter(Boolean).join('\n')})})
@@ -119,7 +130,7 @@ export async function operations(ctx,extra={}){
    const sum=xs=>xs.reduce((a,d)=>a+d.value,0),total=sum(wins),fee=wins.reduce((a,d)=>a+d.value*d.pct/100,0)
    const pending=arr.filter(d=>!d.closed&&d.date.startsWith(val('month')))
    const forecast=pending.map(d=>{const history=closed.filter(v=>v.owner===d.owner);return history.length<5?null:d.value*history.filter(v=>v.stage==='Ganho').length/history.length})
-   $('#totals').innerHTML='<div class="jo-stats">'+metric('Negócios ganhos',money(total))+metric('Comissão prevista',money(fee))+metric('Falta para a meta',money(Math.max(0,+val('target')-total)))+metric('Em aberto',money(sum(pending)))+metric('Estimativa com ganhos',forecast.includes(null)?'Histórico insuficiente':money(total+forecast.reduce((a,b)=>a+b,0)))+'</div><p>A estimativa exige 5 encerramentos por responsável com negócios em aberto. A comissão usa a taxa de cada venda ganha.</p>'+wins.map(d=>'<p>'+E(d.title)+' · '+E(d.owner)+' · '+E(money(d.value*d.pct/100))+'</p>').join('')
+   $('#totals').innerHTML='<div class="jo-stats">'+metric('Negócios ganhos',money(total))+metric('Comissão prevista',money(fee))+metric('Recebido nas vendas ganhas',money(wins.reduce((a,d)=>a+(d.payments||[]).reduce((s,p)=>s+p.amount,0),0)))+metric('Falta para a meta',money(Math.max(0,+val('target')-total)))+metric('Em aberto',money(sum(pending)))+metric('Estimativa com ganhos',forecast.includes(null)?'Histórico insuficiente':money(total+forecast.reduce((a,b)=>a+b,0)))+'</div><p>A estimativa exige 5 encerramentos por responsável com negócios em aberto. A comissão usa a taxa de cada venda ganha.</p>'+wins.map(d=>'<p>'+E(d.title)+' · '+E(d.owner)+' · '+E(money(d.value*d.pct/100))+'</p>').join('')
   }
   $('#month').onchange=$('#agent').oninput=()=>{$('#target').value=goal()?.data.target||0;calc()}
   $('#target').oninput=calc;$('#month').onchange()
