@@ -70,6 +70,13 @@ function jSkyline(){
  }).join('')+'<path d="M60 200Q260 139 385 155T660 114M95 200Q260 146 385 162T660 121" stroke-width="2"/><path stroke-dasharray="3 6" d="M143 110L310 54 432 40 542 61 630 16"/></g>'+[[310,54],[432,40],[542,61]].map(([x,y])=>'<circle fill="white" cx="'+x+'" cy="'+y+'" r="2.5"/>').join('')+'</svg>'
 }
 function jStart(d,sum,active){
+ try{
+  const key='jarvis.alert.'+user.id,seen=key+'.'+localDay()
+  if(d.reminders?.length&&localStorage.getItem(key)==='on'&&window.Notification?.permission==='granted'&&!sessionStorage.getItem(seen)){
+   new Notification('Jarvis · Há lembretes pendentes',{body:'Consulte sua biblioteca para organizar os próximos contatos.',tag:'jarvis-pending'})
+   sessionStorage.setItem(seen,'1')
+  }
+ }catch{}
  const first=String(user?.name||'').trim().split(/\s+/)[0],date=new Date(d.today+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
  const bins={today:[],late:[],future:[]};
  for(const r of d.agenda)bins[r.due_date===d.today?'today':r.due_date<d.today?'late':'future'].push(r);
@@ -429,7 +436,7 @@ function jBadge(a,both){const supplier=hName(a)==='Fornecedores';return '<span c
 let deskInstance=null,deskModule=null,deskArgs=null;
 async function getDesk(){
  if(!deskInstance){
-  const m=await (deskModule??=import('/crm/desk.js?v=1812-1'));
+  const m=await (deskModule??=import('/crm/desk.js?v=1812-2'));
   deskInstance??=m.createDesk({api,esc,money,num,day:hDay,localDay,notice,access:()=>({id:user.id,name:user.name,scope:scopeArea}),open:async(a,k,id)=>{
    if(!bases[a]||!['companies','contacts','notes','proposals','tasks'].includes(k))throw Error('Origem indisponível.');
    if(['companies','contacts'].includes(k)){deskInstance.close();hReset(a);view=k;buildMenu();return detail(id)}

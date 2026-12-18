@@ -53,13 +53,19 @@ export async function operations(ctx,extra={}){
  }
  function dashboard(){
   const home=page==='home',list=(home?ongoing:plans.filter(r=>r.data.category===page)).filter(r=>!extra.client||(r.data.client?.id===extra.client.id&&r.data.client?.base===extra.client.base))
-  view((extra.client?'<p>Nova operação vinculada a <b>'+E(extra.client.name)+'</b>. Escolha uma categoria para cadastrar.</p>':'')+'<div class="jo-stats">'+metric('Em andamento',list.filter(r=>!r.data.closed).length)+metric('Contato até hoje',list.filter(r=>r.data.due&&r.data.due<=today).length)+metric('Próximos 7 dias',list.filter(r=>r.data.due>today&&r.data.due<=shift(today,7)).length)+'</div><div class="jd-bar">'+field('filter','Buscar na lista')+select('scope','Mostrar',['Todos','Até hoje','Próximos 7 dias','Encerrados'])+(home?'':btn('create','Adicionar · '+tabs[page],true))+btn('exportOps','Exportar CSV')+'</div><p>Prioridade de atendimento por prazo de contato (40), proximidade da data (30), decisor, valor e vínculo (10 cada). Não representa probabilidade de venda.</p><div id="opRows"></div>')
+  view((extra.client?'<p>Nova operação vinculada a <b>'+E(extra.client.name)+'</b>. Escolha uma categoria para cadastrar.</p>':'')+'<div class="jo-stats">'+metric('Em andamento',list.filter(r=>!r.data.closed).length)+metric('Contato até hoje',list.filter(r=>r.data.due&&r.data.due<=today).length)+metric('Próximos 7 dias',list.filter(r=>r.data.due>today&&r.data.due<=shift(today,7)).length)+'</div><div class="jd-bar">'+field('filter','Buscar na lista')+select('scope','Mostrar',['Todos','Até hoje','Próximos 7 dias','Encerrados'])+(home?'':btn('create','Adicionar · '+tabs[page],true))+btn('exportOps','Exportar CSV')+btn('notify','Ativar alertas')+btn('jsonOps','Exportar JSON')+'</div><p>Prioridade de atendimento por prazo de contato (40), proximidade da data (30), decisor, valor e vínculo (10 cada). Não representa probabilidade de venda.</p><div id="opRows"></div>')
   let filtered=[]
   const draw=()=>{
    filtered=list.filter(({data:d})=>[true,d.due&&d.due<=today,d.due>today&&d.due<=shift(today,7),d.closed][$('#scope').selectedIndex]&&[d.title,d.ref,d.topic,d.owner,d.client?.name].join(' ').toLowerCase().includes(val('filter').toLowerCase())).sort((a,b)=>score(b.data,today)-score(a.data,today)||String(a.data.due).localeCompare(b.data.due))
    showList(filtered)
   }
   $('#scope').onchange=$('#filter').oninput=draw;draw();bind('create',()=>edit(page))
+  bind('jsonOps',()=>saveFile('jarvis-operacoes.json',JSON.stringify({version:1,records:filtered.map(x=>x.data)},null,2),'application/json'))
+  bind('notify',async()=>{
+   if(!window.Notification||await Notification.requestPermission()!=='granted')throw Error('Notificações indisponíveis neste navegador.')
+   localStorage.setItem('jarvis.alert.'+access().id,'on')
+   if(alive())notice('Alertas ativados ao abrir a tela inicial. Para desativar, use as permissões do navegador.')
+  })
   bind('exportOps',()=>saveFile('operacoes.csv','\ufeff'+[['Registro','Etapa','Responsável','Valor','Próximo contato','Próxima ação'],...filtered.map(({data:d})=>[d.title,d.stage,d.owner,d.value,d.due,d.action])].map(r=>r.map(x=>'"'+clean(x??'').replace(/^([\s]*[=@+\-])/,"'$1").replaceAll('"','""')+'"').join(';')).join('\r\n'),'text/csv'))
  }
  function edit(category,item){
@@ -161,20 +167,46 @@ export async function operations(ctx,extra={}){
   $('#origin').onchange=draw;draw()
  }
  function reader(){
-  view('<p>Abra um texto, uma imagem de cartão ou cole o conteúdo. Revise os dados antes de salvar. A leitura de imagem depende do reconhecimento de texto do navegador.</p><input id="file" type="file" accept=".txt,.csv,image/*">'+area('raw','Texto para analisar','',6)+btn('parse','Extrair dados')+'<div id="detected"></div>')
-  $('#file').onchange=async()=>{
-   const f=$('#file').files[0];if(!f)return
-   try{
-    if(f.size>6000000)throw Error('Arquivo acima de 6 MB.')
-    let t
-    if(f.type.startsWith('image/')){
-     if(!window.TextDetector)throw Error('OCR indisponível aqui. Cole o texto reconhecido pela câmera.')
-     const bmp=await createImageBitmap(f);try{t=(await new window.TextDetector().detect(bmp)).map(x=>x.rawValue).join('\n')}finally{bmp.close()}
-    }else t=await f.text()
-    if(alive())$('#raw').value=t.slice(0,30000)
-   }catch(e){if(alive())notice(e.message)}
+  view('<p>Abra PDF (até 30 páginas), cartão, imagem ou texto de até 6 MB. Os componentes são baixados pela internet e o arquivo é processado no navegador. Revise a leitura.</p><input id="file" multiple type="file" accept=".txt,.csv,.pdf,image/*">'+area('raw','Texto para analisar','',6)+btn('parse','Extrair dados')+'<div id="detected"></div>')
+  const jobs=[]
+  $('#file').insertAdjacentHTML('afterend','<div id="jobs"></div>')
+  let busy=false
+  function show(i){$('#raw').value=jobs[i].text;$('#parse').click()}
+  function report(){
+   $('#jobs').innerHTML=jobs.map((j,i)=>'<p>'+E(j.f.name)+' · '+E(j.status)+(j.text?btn('see'+i,'Ver texto'):j.failed?btn('retry'+i,'Repetir'):'')+'</p>').join('')
+   jobs.forEach((j,i)=>{bind('see'+i,()=>show(i));bind('retry'+i,()=>{j.failed=false;j.status='Na fila';return process()})})
   }
+  async function process(){
+   if(busy)return
+   busy=true
+   try{
+    let j
+    while(alive()&&(j=jobs.find(x=>!x.failed&&!x.text))){
+     try{
+      j.status='Lendo…';report()
+      if(j.f.size>6000000)throw Error('Acima de 6 MB.')
+      const {scan}=await import('./leitor.js?v=1812-2')
+      const result=await scan(j.f,m=>{if(alive()){j.status=m;report()}})
+      if(!result.trim())throw Error('Sem texto legível.')
+      if(result.length>150000)throw Error('Separe o arquivo em partes menores.')
+      j.text=result;j.status='Concluído'
+      if(alive()&&!val('raw'))show(jobs.indexOf(j))
+     }catch(e){j.status=e.message;j.failed=true}
+     if(alive())report()
+    }
+    if(alive())notice('Fila processada. Revise o conteúdo antes de salvar.')
+   }finally{busy=false}
+  }
+  $('#file').onchange=()=>{
+   const files=Array.from($('#file').files)
+   if(files.length+jobs.length>10)return notice('Até 10 arquivos por sessão. Reabra Leitura para começar outra fila.')
+   jobs.push(...files.map(f=>({f,status:'Na fila'})));$('#file').value='';report();process()
+  }
+  $('#detected').insertAdjacentHTML('afterend','<div id="foundLinks"></div>')
   bind('parse',()=>{
+   const links=[...new Set(val('raw').match(/https?:\/\/[^\s<>"']+/gi)||[])].slice(0,50)
+   $('#foundLinks').innerHTML=links.length?'<h3>Links encontrados</h3>'+links.map(url=>'<p><a target="_blank" rel="noopener noreferrer" href="'+E(url)+'">'+E(url)+'</a></p>').join('')+btn('saveLinks','Guardar links na Biblioteca'):''
+   bind('saveLinks',async()=>{await persist({type:'note',title:'Links · '+day(today),text:links.join('\n')});if(alive())notice('Links salvos.')})
    const r=fields(val('raw'));$('#detected').innerHTML=grid(field('mail','E-mail',r.email)+field('phone','Telefone',r.phone)+field('doc','CNPJ',r.doc)+field('when','Data',r.date))+btn('enrich','Consultar CNPJ')+btn('use','Preparar negociação')+area('co','Dados públicos','',3)
    bind('enrich',async()=>{
     const id=val('doc').replace(/\D/g,'');if(id.length!==14)throw Error('Confira os 14 dígitos do CNPJ.')
