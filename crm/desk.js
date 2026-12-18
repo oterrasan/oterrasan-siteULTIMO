@@ -6,7 +6,7 @@ export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,
  const field=(id,t,v='',type='text')=>'<label>'+E(t)+'<input id="'+id+'" type="'+type+'" value="'+E(v)+'"></label>';
  const area=(id,t,v='',height=5)=>'<label>'+E(t)+'<textarea id="'+id+'" rows="'+height+'">'+E(v)+'</textarea></label>';
  const select=(id,t,opts)=>'<label>'+E(t)+'<select id="'+id+'">'+opts.map(o=>'<option>'+E(o)+'</option>').join('')+'</select></label>';
- const tabs={portfolio:'Carteira',search:'Busca',queue:'Atendimentos',studio:'Studio',social:'Redes sociais',meet:'Reuniões',library:'Biblioteca',recovery:'Recuperação',tools:'Ferramentas',audit:'Histórico'};
+ const tabs={operations:'Operações',portfolio:'Carteira',search:'Busca',queue:'Atendimentos',studio:'Studio',social:'Redes sociais',meet:'Reuniões',library:'Biblioteca',recovery:'Recuperação',tools:'Ferramentas',audit:'Histórico'};
  const key=()=> 'jarvis.studio.'+access().id;
  function saveFile(name,text,type='text/plain;charset=utf-8'){
   const url=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)
@@ -24,9 +24,13 @@ export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,
   const host=document.querySelector('#hx-body');if(!host)return;
   host.innerHTML='<section id="jd"><div class="jd-tabs">'+Object.entries(tabs).map(([k,t])=>'<button data-jtab="'+k+'" aria-pressed="'+(k===tab)+'">'+t+'</button>').join('')+'</div><p id="msg" role="status"></p><div id="body"></div></section>';
   document.querySelectorAll('#jd [data-jtab]').forEach(b=>b.onclick=()=>mount(b.dataset.jtab));
-  Promise.resolve().then(()=>({portfolio,search,studio,social,library,tools,queue,meet,audit,recovery,transfer}[tab]||studio)(extra,n)).catch(e=>{if(n===generation)say(e.message)})
+  Promise.resolve().then(()=>({operations,portfolio,search,studio,social,library,tools,queue,meet,audit,recovery,transfer}[tab]||studio)(extra,n)).catch(e=>{if(n===generation)say(e.message)})
  }
  const contactView=(r,kind)=>'<b>'+E(r.legal_name||r.name||r.title||'Sem nome')+'</b><small>'+E([r.company_name,r.role,r.city,r.status,r.email,r.phone].filter(Boolean).join(' · '))+'</small>';
+ async function operations(extra,n){
+  const mod=await import('./operacoes.js?v=1812-1')
+  if(n===generation)return mod.operations({$,val,E,api,btn,field,area,select,bind,access,money,day,localDay,persist,read,mount,open,say,alive:()=>generation===n,saveFile},extra)
+ }
  function portfolio(extra,n){return showPortfolio({$,val,E,api,btn,field,area,bind,access,money,day,localDay,persist,read,mount,open,say,alive:()=>generation===n},extra)}
  function list(arr,html,click){
   $('#list').innerHTML=arr.length?arr.map((item,i)=>'<button class="jd-row" data-index="'+i+'">'+html(item)+'</button>').join(''):'<p>Nenhum registro encontrado.</p>';
@@ -117,7 +121,7 @@ export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,
     const x=r.data;
     $('#body').innerHTML='<h3>'+E(x.title)+'</h3><div class="jd-bar">'+btn('back','Voltar')+(x.trash?'':btn('edit','Abrir',true))+btn('trash',x.trash?'Restaurar':'Mover para a lixeira')+'</div><p class="prewrap">'+E(x.text||x.company||'')+'</p>';
     bind('back',()=>mount('library'));bind('trash',async()=>{const v=await persist({...x,trash:!x.trash},r);undo=x.trash?null:v;mount('library')});
-    bind('edit',()=>x.source==='portfolio-v1'?mount('portfolio',{item:r}):x.type==='query'?mount('search',{term:x.title}):x.type==='favorite'?open(x.source,x.entity,x.company):mount('studio',{item:r}))
+    bind('edit',()=>x.source==='ops-v1'?mount('operations',{item:r,page:x.category==='prefs'?'config':x.category==='goal'?'money':x.category}):x.source==='portfolio-v1'?mount('portfolio',{item:r}):x.type==='query'?mount('search',{term:x.title}):x.type==='favorite'?open(x.source,x.entity,x.company):mount('studio',{item:r}))
    })
   };
   $('#filter').oninput=draw;$('#scope').onchange=draw;bind('add',()=>mount('studio',{type:'note'}));bind('remind',()=>mount('studio',{type:'reminder'}));$('#undo').hidden=!undo;

@@ -1,0 +1,37 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Jarvis · Campo</title>
+<style>body{font:16px/1.5 system-ui;color:#122f47;background:#f4f7fa;max-width:620px;margin:4vh auto;padding:20px}textarea,input,button,a{display:block;padding:12px;width:100%;box-sizing:border-box;border:1px solid #d4e2ed;border-radius:10px;font:inherit;margin:10px 0}button{background:#126957;color:white;cursor:pointer}small{color:#516880}</style>
+<h1>Jarvis · Caderno de campo</h1>
+<a download="campo.html" href="campo.html">Baixar esta página para trabalhar offline</a>
+<p>Abra a cópia baixada para usar sem rede. A nota fica na memória até você baixar o arquivo protegido. Para levar ao CRM, abra o arquivo aqui e copie a nota para um relato.</p>
+<textarea rows="8" placeholder="Empresa, contato, visita e próximos passos"></textarea>
+<input type="password" autocomplete="off" placeholder="Senha de pelo menos 12 caracteres">
+<button>Baixar nota protegida</button>
+<label>Abrir nota protegida<input type="file" accept=".jarvis"></label>
+<small role="status">Guarde a senha. Não há recuperação.</small>
+<script type="module">
+const q=s=>document.querySelector(s),t=q('textarea'),msg=q('small'),enc=new TextEncoder()
+if(location.protocol==='file:')q('a').remove()
+async function key(salt){
+ const pass=q('input').value
+ if(pass.length<12)throw Error('Use pelo menos 12 caracteres.')
+ const base=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey'])
+ return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+}
+q('button').onclick=async()=>{
+ try{
+ if(!t.value.trim())throw Error('Escreva sua nota.')
+ const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12))
+ const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv},await key(salt),enc.encode(t.value))
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([salt,iv,bytes]));a.download='visita-'+Date.now()+'.jarvis';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);msg.textContent='Confira o arquivo baixado antes de fechar.'
+ }catch(e){msg.textContent=e.message}
+}
+q('[type=file]').onchange=async e=>{
+ try{
+ const f=e.target.files[0];if(!f||f.size>4000000)throw Error()
+ const raw=new Uint8Array(await f.arrayBuffer())
+ const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:raw.slice(16,28)},await key(raw.slice(0,16)),raw.slice(28))
+ if(!t.value||confirm('Substituir o texto atual?'))t.value=new TextDecoder().decode(bytes)
+ msg.textContent='Nota aberta.'
+ }catch{msg.textContent='Confira a senha e o arquivo.'}
+}
+</script></html>

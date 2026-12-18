@@ -242,6 +242,7 @@ class handler(BaseHTTPRequestHandler):
     body=json.loads(self.rfile.read(length));require(isinstance(body,dict),400,'Requisição inválida.')
    db=connect()
    with db.cursor() as c:
+    if action=='customer_page':return self.customer_page(db,c,body)
     if action=='login':
      require(self.command=='POST',405,'Método inválido.')
      login=clean(body.get('login',''),100).lower();password=clean(body.get('password',''),256)
@@ -330,6 +331,7 @@ class handler(BaseHTTPRequestHandler):
        if r['found'] is None:dangling+=1
        else:links.add((families[src,r['company_id']][0],src,r['contact_id']))
      return self.send(200,{'digest':hashlib.sha256(json.dumps(summary,separators=(',',':')).encode()).hexdigest(),'members':seen,'groups':len(set(g[0] for g in families.values())),'links':len(links),'missing_contacts':dangling})
+    if action=='pages':return self.customer_page(db,c,body,user)
     if action=='social':return self.social(c,user,body)
     if action=='desk_import':
      require(self.command=='POST' and is_current_master(user),403,'Restrito.')
@@ -372,7 +374,7 @@ class handler(BaseHTTPRequestHandler):
        result=c.fetchall()
       for row in result:
        data=json.loads(row.pop('body'))
-       row.update(data=data['value'] if query.get('id') else {k:data['value'].get(k) for k in ('title','type','due','company','source')},rev=data['rev'])
+       row.update(data=data['value'] if query.get('id') or (query.get('ops')=='1' and data['value'].get('source')=='ops-v1') else {k:data['value'].get(k) for k in ('title','type','due','company','source')},rev=data['rev'])
       return self.send(200,{'items':result[:500],'more':len(result)>500})
      ident=clean(body.get('id') or str(uuid.uuid4()),36)
      require(len(ident)==36 and isinstance(body.get('data'),dict),400,'Item inválido.')
@@ -438,6 +440,64 @@ class handler(BaseHTTPRequestHandler):
  def cookie(self,token,age=28800):
   secure='' if os.environ.get('CRM_LOCAL')=='1' else '; Secure'
   return f'jarvis_session={token}; Path=/api/crm; HttpOnly; SameSite=Strict; Max-Age={age}'+secure
+ def customer_page(self,db,c,body,user=None):
+  import re
+  require(self.command=='POST',405,'Use POST.')
+  op=clean(body.get('op'),24)
+  now=int(time.time())
+  if user:
+   uid=user['id']
+   if op=='list':
+    c.execute("SELECT id,body FROM records WHERE base='jarvis_portal' AND kind='customer_page' AND created_by=%s ORDER BY updated_at DESC,id LIMIT 201",(uid,))
+    pages=[]
+    for r in c.fetchall():
+     doc=json.loads(r['body']);doc.pop('codehash',None);pages.append(dict(id=r['id'],**doc))
+    return self.send(200,{'items':pages[:200],'more':len(pages)>200})
+   if op=='new':
+    mode=clean(body.get('mode'),20);title=clean(body.get('title'),120);message=clean(body.get('message'),8000)
+    require(mode in ('offer','form') and title and message,400,'Informe título e conteúdo.')
+    key=secrets.token_urlsafe(32);code=secrets.token_hex(6) if mode=='offer' else ''
+    ident=str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis/v1/'+key))
+    doc=dict(codehash=hashlib.sha256(code.encode()).hexdigest(),title=title,message=message,mode=mode,expires=now+30*86400,views=0,answers=[],digest=hashlib.sha256(message.encode()).hexdigest(),brand=clean(body.get('brand',''),80))
+    db.begin()
+    c.execute("INSERT INTO records(id,base,kind,title,status,body,created_by) VALUES(%s,'jarvis_portal','customer_page',%s,'active',%s,%s)",(ident,title,json.dumps(doc,ensure_ascii=False),uid))
+    self.audit(c,user,'page_new',ident);db.commit()
+    return self.send(200,dict(key=key,id=ident,code=code))
+   require(op=='revoke',400,'Operação inválida.')
+   ident=clean(body.get('id'),36)
+  else:
+   key=clean(body.get('key'),64)
+   require(re.fullmatch('[a-zA-Z0-9_-]{43}',key) and op in ('view','answer'),404,'Link inválido.')
+   ident=str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis/v1/'+key))
+  db.begin()
+  c.execute("SELECT body,created_by FROM records WHERE id=%s AND base='jarvis_portal' AND kind='customer_page' FOR UPDATE",(ident,))
+  row=c.fetchone()
+  require(row and (not user or str(row['created_by'])==str(uid)),404,'Página indisponível.')
+  doc=json.loads(row['body'])
+  if user:
+   doc['revoked']=True
+   self.audit(c,user,'page_revoke',ident)
+  else:
+   require(not doc.get('revoked') and doc['expires']>now,410,'Link expirado ou desativado.')
+   if doc['mode']=='offer':
+    code=clean(body.get('code',''),32).lower()
+    require(hmac.compare_digest(doc['codehash'],hashlib.sha256(code.encode()).hexdigest()),403,'Informe o código da proposta.')
+   if op=='view':
+    doc.update(views=doc['views']+1,last=now)
+   else:
+    offer=doc['mode']=='offer'
+    require(len(doc['answers'])<(1 if offer else 40),409,'Respostas encerradas.')
+    name=clean(body.get('name'),90);email=clean(body.get('email'),140)
+    require(name and re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+',email) and body.get('agree') is True,400,'Confira nome, e-mail e confirmação.')
+    require(body.get('digest')==doc['digest'],409,'Reabra o conteúdo.')
+    answer=dict(name=name,email=email,note=clean(body.get('note',''),350),at=now)
+    if offer:answer.update(accepted=True,digest=doc['digest'])
+    if answer['email'].casefold() not in [x['email'].casefold() for x in doc['answers']]:doc['answers'].append(answer)
+  raw=json.dumps(doc,ensure_ascii=False)
+  require(len(raw.encode())<56000,409,'Página sem espaço para respostas.')
+  c.execute("UPDATE records SET body=%s,updated_at=UTC_TIMESTAMP() WHERE id=%s AND base='jarvis_portal' AND kind='customer_page'",(raw,ident))
+  db.commit()
+  return self.send(200,{k:doc[k] for k in ('title','message','mode','brand','digest')} if op=='view' else {'ok':True})
  def social(self,c,user,body):
   import re,http.client
   from urllib.parse import urlencode,quote

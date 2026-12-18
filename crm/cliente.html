@@ -1,0 +1,28 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>Área do cliente · Jarvis</title>
+<style>body{background:#eff4f8;font:16px/1.55 system-ui;color:#13283f;margin:6vh auto;padding:0 16px;max-width:720px}main{background:white;padding:clamp(20px,5vw,50px);border-radius:20px;box-shadow:0 12px 50px #13355212;overflow-wrap:anywhere}b{letter-spacing:2px;color:#006856}article{white-space:pre-wrap}input:not([type=checkbox]),textarea,button{box-sizing:border-box;display:block;width:100%;padding:12px;margin:6px 0 16px;border:1px solid #ccd7de;border-radius:8px;font:inherit}button{background:#006856;color:white;cursor:pointer}small{color:#526577}button:disabled{opacity:.6}@media print{form,button,small{display:none}}</style>
+<main><b>JARVIS</b><h1>Área do cliente</h1><p id="notice">Ao abrir, o responsável pelo link receberá o registro de visualização com data e hora.</p><label id="access">Código para propostas (campanhas não exigem código)<input id="pin" autocomplete="off" type="password"></label><button id="start">Abrir conteúdo</button><article></article><button id="print" hidden style="display:none">Imprimir ou salvar PDF</button>
+<form hidden><label>Nome completo<input required maxlength="90" name="person"></label><label>E-mail<input required type="email" maxlength="140" name="email"></label><label>Mensagem opcional<textarea maxlength="350" name="note"></textarea></label><label><input required type="checkbox" name="agree"> <span></span></label><button>Enviar</button></form><small id="info" role="status"></small></main>
+<script type="module">
+const key=location.hash.slice(1),q=s=>document.querySelector(s),f=q('form'),info=q('#info')
+let doc
+async function request(data){
+ const r=await fetch('/api/crm?action=customer_page',{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},body:JSON.stringify({key,code:q('#pin').value,...data})})
+ const d=await r.json();if(!r.ok)throw Error(d.error);return d
+}
+q('#start').onclick=async e=>{
+ const b=e.target;b.disabled=true
+ try{
+ doc=await request({op:'view'});b.remove();q('#notice').remove();q('#access').hidden=true
+ q('b').textContent=doc.brand||'JARVIS';q('h1').textContent=doc.title;q('article').textContent=doc.message
+ const offer=doc.mode==='offer'
+ q('span').textContent=offer?'Li e aceito a proposta acima. Confirmo o registro do meu nome, e-mail e horário de aceite.':'Autorizo o envio desses dados ao responsável pela página para entrar em contato comigo.'
+ q('form button').textContent=offer?'Registrar aceite':'Solicitar contato'
+ q('#print').hidden=false;q('#print').style.display='';q('#print').onclick=()=>window.print();f.hidden=false;info.textContent=''
+ }catch(err){info.textContent=err.message;b.disabled=false}
+}
+f.onsubmit=async e=>{
+ e.preventDefault();const b=q('form button');b.disabled=true
+ try{await request({op:'answer',digest:doc.digest,name:f.person.value,email:f.email.value,note:f.note.value,agree:f.agree.checked});f.hidden=true;info.textContent='Resposta registrada. Guarde uma cópia desta página.'}
+ catch(err){info.textContent=err.message;b.disabled=false}
+}
+</script></html>
