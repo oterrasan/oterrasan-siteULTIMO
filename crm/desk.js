@@ -28,7 +28,7 @@ export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,
  }
  const contactView=(r,kind)=>'<b>'+E(r.legal_name||r.name||r.title||'Sem nome')+'</b><small>'+E([r.company_name,r.role,r.city,r.status,r.email,r.phone].filter(Boolean).join(' · '))+'</small>';
  async function operations(extra,n){
-  const mod=await import('./operacoes.js?v=1812-5')
+  const mod=await import('./operacoes.js?v=1812-6')
   if(n===generation)return mod.operations({$,val,E,api,btn,field,area,select,bind,access,money,day,localDay,persist,read,mount,open,say,alive:()=>generation===n,saveFile},extra)
  }
  function portfolio(extra,n){return showPortfolio({$,val,E,api,btn,field,area,bind,access,money,day,localDay,persist,read,mount,open,say,alive:()=>generation===n},extra)}
@@ -83,14 +83,16 @@ export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,
  }
  function transfer(extra,n){
   const {company,source,name,contacts}=extra;
-  $('#body').innerHTML='<h3>'+E(name)+'</h3><div class="jd-bar">'+btn('csv','Baixar modelo CSV')+btn('out','Exportar contatos vinculados')+'<label>Arquivo CSV em UTF-8<input type="file" id="input" accept=".csv"></label></div><p>Importe até 50 contatos por vez. E-mails repetidos na empresa são ignorados. E-mails de outros cadastros exigem revisão.</p><div id="sample"></div>'+btn('accept','Confirmar importação',true);
+  $('#body').innerHTML='<h3>'+E(name)+'</h3><div class="jd-bar">'+btn('csv','Baixar modelo CSV')+btn('out','Exportar CSV')+btn('xlModel','Modelo Excel')+btn('xlOut','Exportar Excel')+'<label>Planilha Excel ou CSV em UTF-8<input type="file" id="input" accept=".csv,.xlsx"></label></div><p>Importe até 50 contatos por vez. E-mails repetidos na empresa são ignorados. E-mails de outros cadastros exigem revisão.</p><div id="sample"></div>'+btn('accept','Confirmar importação',true);
   const headers=['Nome','Email','Cargo','Telefone'];$('#accept').hidden=true;
+  bind('xlModel',async()=>{const m=await import('./excel.js?v=1812-6');await m.exportBook('modelo',[headers])})
+  bind('xlOut',async()=>{const m=await import('./excel.js?v=1812-6');await m.exportBook('contatos',[headers,...contacts.map(r=>[r.name,r.email,r.role,r.phone])])})
   bind('csv',()=>csv('modelo',[headers]));bind('out',()=>csv('contatos',[headers,...contacts.map(r=>[r.name,r.email,r.role,r.phone])]));
   $('#input').onchange=async e=>{
    $('#accept').hidden=true;$('#sample').innerHTML='';
    try{
-    const file=e.target.files[0];if(!file)return;if(file.size>48000)throw Error('Arquivo maior que 48 KB.');
-    const data=parseCSV(await file.text());if(n!==generation||file!==$('#input').files[0])return;
+    const file=e.target.files[0];if(!file)return;const excel=/\.xlsx$/i.test(file.name);if(!excel&&file.size>48000)throw Error('Arquivo maior que 48 KB.');
+    const data=parseCSV(excel?await (await import('./excel.js?v=1812-6')).workbook(file):await file.text());if(n!==generation||file!==$('#input').files[0])return;
     $('#sample').innerHTML='<div class="table-wrap"><table>'+data.map(r=>'<tr>'+Object.values(r).map(v=>'<td>'+E(v)+'</td>').join('')+'</tr>').join('')+'</table></div>';
     $('#accept').hidden=false;
     bind('accept',async()=>{

@@ -65,7 +65,7 @@ export async function operations(ctx,extra={}){
  }
  function dashboard(){
   const home=page==='home',list=(home?ongoing:plans.filter(r=>r.data.category===page)).filter(r=>!extra.client||(r.data.client?.id===extra.client.id&&r.data.client?.base===extra.client.base))
-  view((extra.client?'<p>Nova operação vinculada a <b>'+E(extra.client.name)+'</b>. Escolha uma categoria para cadastrar.</p>':'')+'<div class="jo-stats">'+metric('Em andamento',list.filter(r=>!r.data.closed).length)+metric('Contato até hoje',list.filter(r=>r.data.due&&r.data.due<=today).length)+metric('Próximos 7 dias',list.filter(r=>r.data.due>today&&r.data.due<=shift(today,7)).length)+'</div><div class="jd-bar">'+field('filter','Buscar na lista')+select('scope','Mostrar',['Todos','Até hoje','Próximos 7 dias','Encerrados'])+(home?'':btn('create','Adicionar · '+tabs[page],true))+btn('exportOps','Exportar CSV')+btn('notify','Ativar alertas')+btn('jsonOps','Exportar JSON')+'</div><p>Prioridade de atendimento por prazo de contato (40), proximidade da data (30), decisor, valor e vínculo (10 cada). Não representa probabilidade de venda.</p><div id="opRows"></div>')
+  view((extra.client?'<p>Nova operação vinculada a <b>'+E(extra.client.name)+'</b>. Escolha uma categoria para cadastrar.</p>':'')+'<div class="jo-stats">'+metric('Em andamento',list.filter(r=>!r.data.closed).length)+metric('Contato até hoje',list.filter(r=>r.data.due&&r.data.due<=today).length)+metric('Próximos 7 dias',list.filter(r=>r.data.due>today&&r.data.due<=shift(today,7)).length)+'</div><div class="jd-bar">'+field('filter','Buscar na lista')+select('scope','Mostrar',['Todos','Até hoje','Próximos 7 dias','Encerrados'])+(home?'':btn('create','Adicionar · '+tabs[page],true))+btn('exportOps','Exportar CSV')+btn('excelOps','Baixar Excel')+btn('notify','Ativar alertas')+btn('jsonOps','Exportar JSON')+'</div><p>Prioridade de atendimento por prazo de contato (40), proximidade da data (30), decisor, valor e vínculo (10 cada). Não representa probabilidade de venda.</p><div id="opRows"></div>')
   let filtered=[]
   const draw=()=>{
    filtered=list.filter(({data:d})=>[true,d.due&&d.due<=today,d.due>today&&d.due<=shift(today,7),d.closed][$('#scope').selectedIndex]&&[d.title,d.ref,d.topic,d.owner,d.client?.name].join(' ').toLowerCase().includes(val('filter').toLowerCase())).sort((a,b)=>score(b.data,today)-score(a.data,today)||String(a.data.due).localeCompare(b.data.due))
@@ -78,6 +78,7 @@ export async function operations(ctx,extra={}){
    localStorage.setItem('jarvis.alert.'+access().id,'on')
    if(alive())notice('Alertas ativados ao abrir a tela inicial. Para desativar, use as permissões do navegador.')
   })
+  bind('excelOps',async()=>{const m=await import('./excel.js?v=1812-6');await m.exportBook('Operações',[['Registro','Etapa','Responsável','Valor','Próximo contato','Próxima ação'],...filtered.map(({data:d})=>[d.title,d.stage,d.owner,d.value,d.due,d.action])])})
   bind('exportOps',()=>saveFile('operacoes.csv','\ufeff'+[['Registro','Etapa','Responsável','Valor','Próximo contato','Próxima ação'],...filtered.map(({data:d})=>[d.title,d.stage,d.owner,d.value,d.due,d.action])].map(r=>r.map(x=>'"'+clean(x??'').replace(/^([\s]*[=@+\-])/,"'$1").replaceAll('"','""')+'"').join(';')).join('\r\n'),'text/csv'))
  }
  function edit(category,item){
@@ -226,7 +227,23 @@ export async function operations(ctx,extra={}){
    const links=[...new Set(val('raw').match(/https?:\/\/[^\s<>"']+/gi)||[])].slice(0,50)
    $('#foundLinks').innerHTML=links.length?'<h3>Links encontrados</h3>'+links.map(url=>'<p><a target="_blank" rel="noopener noreferrer" href="'+E(url)+'">'+E(url)+'</a></p>').join('')+btn('saveLinks','Guardar links na Biblioteca'):''
    bind('saveLinks',async()=>{await persist({type:'note',title:'Links · '+day(today),text:links.join('\n')});if(alive())notice('Links salvos.')})
-   const r=fields(val('raw'));$('#detected').innerHTML=grid(field('mail','E-mail',r.email)+field('phone','Telefone',r.phone)+field('doc','CNPJ',r.doc)+field('when','Data',r.date))+btn('enrich','Consultar CNPJ')+btn('use','Preparar negociação')+area('co','Dados públicos','',3)
+   const r=fields(val('raw'));$('#detected').innerHTML=grid(field('mail','E-mail',r.email)+field('phone','Telefone',r.phone)+field('doc','CNPJ',r.doc)+field('when','Data',r.date))+btn('enrich','Consultar CNPJ')+btn('use','Preparar negociação')+area('co','Dados públicos','',3)+grid(field('personName','Nome do contato')+field('jobTitle','Cargo')+field('companyTerm','Buscar empresa para vincular'))+btn('matchCo','Localizar empresa')+'<div id="coChoices"></div>'
+   bind('matchCo',async()=>{
+    const q=val('companyTerm'),slot=$('#coChoices')
+    if(q.length<2)throw Error('Digite parte do nome da empresa.')
+    const result=await api('consolidated',{list:'companies',q,package:access().scope})
+    if(!alive()||slot!==$('#coChoices')||q!==val('companyTerm'))return
+    const choices=result.items.slice(0,8)
+    slot.innerHTML=choices.map((v,i)=>btn('contactCo'+i,[v.name||v.legal_name,v.city,v.uf,'ID '+v.id].filter(Boolean).join(' · '))).join('')||'Sem resultados.'
+    choices.forEach((v,i)=>bind('contactCo'+i,async()=>{
+     if(q!==val('companyTerm'))throw Error('Refaça a busca após alterar a empresa.')
+     const row={name:val('personName'),email:val('mail'),role:val('jobTitle'),phone:val('phone')}
+     if(!row.name||!row.email)throw Error('Revise nome e e-mail.')
+     if(!confirm('Cadastrar '+row.name+' ('+row.email+') em '+(v.name||v.legal_name)+' · ID '+v.id+'?'))return
+     const saved=await api('desk_import',{base:v.origin_area},{company:v.id,rows:[row]})
+     if(alive()&&slot===$('#coChoices')){slot.textContent=saved.inserted?'Contato vinculado.':'Contato já cadastrado.'}
+    }))
+   })
    bind('enrich',async()=>{
     const id=val('doc').replace(/\D/g,'');if(id.length!==14)throw Error('Confira os 14 dígitos do CNPJ.')
     const res=await fetch('https://brasilapi.com.br/api/cnpj/v1/'+id,{credentials:'omit',referrerPolicy:'no-referrer'})
