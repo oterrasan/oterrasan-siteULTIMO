@@ -1,0 +1,66 @@
+#workspace{--ink:#182635;--accent:#007968;--line:#dce5e7;font-family:Inter,"Segoe UI",system-ui,sans-serif}
+#workspace #menu button{font-size:13px;min-height:36px;padding-block:7px;letter-spacing:-.1px}
+#menu [data-view=contacts] svg,#menu [data-view=registry] svg{color:#8552bf}
+#menu [data-view=proposals] svg,#menu [data-view=market] svg{color:#00856b}
+#menu [data-view=tasks] svg,#menu [data-view=tickets] svg{color:#bc620a}
+#workspace header{box-shadow:0 2px 14px #18364809}
+#workspace header input{font-size:14px}
+#workspace main:has(#jx){background:#f4f7f8}
+#jx,.jx-pop{font:14px/1.5 Inter,"Segoe UI",system-ui,sans-serif;color:var(--ink,#172737);letter-spacing:-.15px}
+#jx{max-width:1620px;margin:auto;padding:0 4px 42px}
+#jx button,.jx-pop button{height:auto;min-height:30px;border:1px solid #dbe5e6;background:white;border-radius:8px;color:#254156;font:600 12px/1.4 "Segoe UI",system-ui,sans-serif;padding:6px 10px;transition:box-shadow .16s,border-color .16s,background .16s}
+#jx button:hover,.jx-pop button:hover,#jx button[aria-pressed=true]{background:#e4f5ef;color:#006451;border-color:#90c8ba}
+#jx button:focus-visible,.jx-pop button:focus-visible{outline:3px solid #23a386}
+.jx-top,.jx-title,.jx-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.jx-top{color:#647589;font-size:12px;margin:4px 0 12px}
+.jx-top span,#jx .jx-feed small{color:#067661;letter-spacing:.5px;font-weight:700}
+#jx-n{background:#ffe9e7;color:#ab3840;border-radius:20px;padding:1px 6px}
+#jx .start-hero{border-radius:18px;background:linear-gradient(112deg,#102638,#124446 62%,#137562);--navy:#13504b;box-shadow:0 7px 18px #0b383919;min-height:168px;padding:23px 30px;color:white}
+#jx .start-hero h1{font-size:clamp(28px,2.6vw,40px);letter-spacing:-1.4px;color:white}
+#jx .start-hero time,#jx .start-hero p{color:#d7f5ed}
+#jx .start-hero button:first-child,.jx-pop button:first-of-type{background:#b4f5d9;color:#103d36;border-color:transparent}
+#jx .start-hero button+button{background:#ffffff14;color:white}
+.jx-tiles,.jx-sections,.jx-chartgrid,.jx-feed,.jx-quotes{display:grid;gap:14px;margin:15px 0;grid-template-columns:repeat(4,minmax(0,1fr))}
+#jx .jx-tile,.jx-card{min-width:0;background:white;border:1px solid var(--line);border-radius:15px;box-shadow:0 3px 7px #1b3c4805,0 8px 28px #1b3c4804;padding:18px;text-align:left}
+.rose{--tone:#bb374a;--bg:#fff0f2}.gold{--tone:#975100;--bg:#fff5de}.purple{--tone:#674ac0;--bg:#f1eeff}.green{--tone:#007960;--bg:#e1f7ef}
+#jx .jx-tile{display:grid;gap:4px;position:relative;background:linear-gradient(125deg,white 48%,var(--bg));border-top:3px solid var(--tone)}
+#jx .jx-tile span{display:flex;gap:7px;align-items:center;font-size:14px;color:var(--tone);font-weight:650}
+#jx .jx-tile strong{font-size:30px;line-height:1.25;color:#152937;letter-spacing:-1px}
+#jx .jx-tile:hover,#jx .jx-feed button:hover{box-shadow:0 5px 16px #14395217;border-color:var(--tone,#43a48c)}
+#jx small{color:#53687a;font-size:12px;line-height:1.5}
+.jx-sections{grid-template-columns:1.55fr 1fr;grid-auto-flow:row}
+.jx-card{grid-column:1/-1}
+.jx-agenda:has(+.jx-brief),.jx-agenda+.jx-brief,.jx-brief:has(+.jx-agenda),.jx-brief+.jx-agenda{grid-column:auto}
+#jx .start-plan{border:none;box-shadow:none;padding:0;margin:0}
+#jx .jx-brief{background:linear-gradient(120deg,#effaf7,#f0f3ff);border-color:#d6e8e6}
+#jx .jx-title h3,#jx .start-plan h3{font-size:17px;letter-spacing:-.5px;color:#152c3d;margin:0;background:none;border:none;padding:0}
+.jx-picks{display:grid;gap:6px}
+#jx .jx-picks button{text-align:left;background:#ffffffb8}
+#jx .jd-short{display:flex;flex-wrap:wrap;gap:5px}
+.jx-chartgrid{grid-template-columns:1.3fr 1fr 1fr;gap:24px}
+#jx .jx-chartgrid h2{margin:0;background:transparent;padding:0;border:0;color:#133c38;font-size:24px}
+.jx-bars{display:flex;height:138px;align-items:stretch;gap:3px}
+#jx .jx-bars button{min-width:0;flex:1;display:flex;flex-direction:column;justify-content:end;align-items:center;padding:0;border:0;gap:4px;background:linear-gradient(#e9eff0 1px,transparent 1px) 0 0/100% 25%}
+.jx-bars i{background:linear-gradient(#48c5a7,#0b8372);width:75%;border-radius:6px 6px 0 0}
+#jx .jx-bars small{font-size:10px}
+#jx .jx-track{position:relative;width:100%;display:flex;justify-content:space-between;font-size:12px;border:none;gap:4px;padding:6px 0;margin-bottom:4px}
+.jx-track i{position:absolute;bottom:0;left:0;height:3px;background:#8564d0;border-radius:3px}
+.jx-chartgrid>div:last-child i{background:#2199b1}
+.jx-track span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jx-filters{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
+#jx input,#jx select,.jx-pop input:not([type=checkbox]){border-radius:8px;border:1px solid #cad8db;padding:7px;height:auto;max-width:100%}
+.jx-feed{grid-template-columns:repeat(2,minmax(0,1fr))}
+#jx .jx-feed button{display:flex;align-items:center;justify-content:start;gap:13px;text-align:left;padding:8px;min-width:0}
+.jx-feed img{width:28%;height:92px;border-radius:8px;object-fit:cover}
+.jx-feed b{display:block;font-size:14px;margin:5px 0;line-height:1.4;overflow-wrap:anywhere}
+.jx-row{border-bottom:1px solid #e5ebee;padding:7px 0}
+#jx .jx-row button{border:none;padding:0;min-height:0;text-align:left;white-space:normal}
+.jx-quotes{grid-template-columns:repeat(auto-fit,minmax(100px,1fr));margin-bottom:0}
+.jx-quotes b{display:block;font-size:15px}
+.jx-pop{padding:18px;max-width:720px}
+.jx-pop button,.jx-top button,.jx-title button{margin:3px}
+.jx-pop input[type=checkbox]{width:auto;height:auto}
+.jx-pop a{color:#007565}
+#workspace .jx-fab{position:fixed;bottom:27px;right:22px;z-index:22;border:1px solid #5bc7ac;border-radius:30px;padding:11px 19px;height:auto;background:#103c3b;color:white;box-shadow:0 6px 20px #08232435;font-size:14px}
+@media(max-width:1130px){.jx-chartgrid{grid-template-columns:1fr 1fr}.jx-chartgrid>div:first-child{grid-column:1/-1}.jx-feed{grid-template-columns:1fr}#jx .jx-tile{padding:12px}}
+@media(max-width:850px){.jx-tiles{grid-template-columns:1fr 1fr}.jx-sections,.jx-chartgrid{grid-template-columns:minmax(0,1fr)}#jx .start-hero{padding:18px}.jx-top>div:first-child{display:none}#jx .jx-bars button:nth-child(even) small{visibility:hidden}#jx .jx-tile span{font-size:12px}.jx-card{padding:12px}.jx-feed img{height:75px}}

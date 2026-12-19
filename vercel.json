@@ -19,7 +19,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval' 'sha256-vxsuNnvQAWgmmPyw7zKzw7bylq15NzO18zFwZmEtHvQ=' 'sha256-+U5JPO2tx5WsM4T5bQaAfi1S2gIhhbAsTVz5gLZ4Hb4='; style-src 'self' 'sha256-mUzOd3RwRqDkuUzgesHxLQvrVLQZcnMy+wbsW7XvWJk=' 'sha256-UAz6wFLhJWCa40mSsmdU9VPIi8F4WreBs2X11L0qQ5I=' 'sha256-qvfjIh8BI9SMFqEFLl1sizu1UGcPk8ahZxaz/0uwGSY='; style-src-attr 'unsafe-inline'; connect-src 'self' blob: https://cdn.jsdelivr.net/npm/ https://brasilapi.com.br https://api.frankfurter.dev; worker-src 'self' blob:; img-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
+          "value": "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval' 'sha256-vxsuNnvQAWgmmPyw7zKzw7bylq15NzO18zFwZmEtHvQ=' 'sha256-+U5JPO2tx5WsM4T5bQaAfi1S2gIhhbAsTVz5gLZ4Hb4='; style-src 'self' 'sha256-mUzOd3RwRqDkuUzgesHxLQvrVLQZcnMy+wbsW7XvWJk=' 'sha256-UAz6wFLhJWCa40mSsmdU9VPIi8F4WreBs2X11L0qQ5I=' 'sha256-qvfjIh8BI9SMFqEFLl1sizu1UGcPk8ahZxaz/0uwGSY='; style-src-attr 'unsafe-inline'; connect-src 'self' blob: https://cdn.jsdelivr.net/npm/ https://brasilapi.com.br https://api.frankfurter.dev; worker-src 'self' blob:; img-src 'self' blob: data: https://yntwvfcxjardzafdqanj.supabase.co/storage/v1/object/public/post-images/; media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
         }
       ]
     }

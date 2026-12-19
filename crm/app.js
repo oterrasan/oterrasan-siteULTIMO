@@ -10,7 +10,8 @@ async function api(action,params={},data,method='POST',signal){
  const result=await r.json();if(!r.ok){if(r.status===401&&action!=='login')showLogin();throw Error(result.error||'Não foi possível concluir.');}return result;
 }
 function notice(text){$('#notice').textContent=text;$('#notice').hidden=false;setTimeout(()=>$('#notice').hidden=true,5000);}
-function showLogin(){try{if(user?.id)sessionStorage.removeItem('jarvis.studio.'+user.id)}catch{}deskInstance?.close();deskInstance=null;deskArgs=null;renderSequence++;$('#workspace').hidden=true;$('#login').hidden=false;}
+let dayPanel
+function showLogin(){dayPanel?.dispose();dayPanel=null;try{if(user?.id)sessionStorage.removeItem('jarvis.studio.'+user.id)}catch{}deskInstance?.close();deskInstance=null;deskArgs=null;renderSequence++;$('#workspace').hidden=true;$('#login').hidden=false;}
 
 // Jarvis — painel do master. Cada edição usa a origem do registro.
 let scopeArea='',hubPage='home',hubFilter={},hubData={},hubSerial=0,hubContact=null,hubProfile=null;
@@ -226,6 +227,10 @@ async function hRender(request){
  }
  hubData=d;
  $('#hx-body').innerHTML=mode==='home'?hHome(d):mode==='map'?hMap(d):mode==='files'?hFiles(d):['sales','performance'].includes(mode)?hSales(d):hDirectory(d);
+ if(page==='home'&&master()&&globalThis.jarvisDay){
+  dayPanel??=globalThis.jarvisDay({api,esc,icon:jIcon,go:hOpen,desk:goDesk,modal,money,record:hRecord,company:hCompany,notice,user,scope:()=>scopeArea,closed:hClosed,areas:hAreas,areaName:hName,context:()=>view==='companies'?current:null,ask:hAsk,edit:(a,k,v)=>{if(a)base=a;return editRecord(v,k)}})
+  dayPanel.home(d)
+ }
  
 }
 
