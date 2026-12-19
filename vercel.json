@@ -19,7 +19,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
+          "value": "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval' 'sha256-NbwbgE6BXvBQ0PqM0ExRtXz/sEUh5wQbNWZMLkKH3/g=' 'sha256-2B3d2YPT3iR3SfS2ryVXrpJzIONvnLfVYc+MXgeXe2M='; style-src 'self' 'sha256-mUzOd3RwRqDkuUzgesHxLQvrVLQZcnMy+wbsW7XvWJk=' 'sha256-UAz6wFLhJWCa40mSsmdU9VPIi8F4WreBs2X11L0qQ5I=' 'sha256-qvfjIh8BI9SMFqEFLl1sizu1UGcPk8ahZxaz/0uwGSY='; style-src-attr 'unsafe-inline'; connect-src 'self' blob: https://cdn.jsdelivr.net/npm/ https://brasilapi.com.br https://api.frankfurter.dev; worker-src 'self' blob:; img-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
         }
       ]
     }

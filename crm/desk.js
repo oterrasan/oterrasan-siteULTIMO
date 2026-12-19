@@ -28,7 +28,7 @@ export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,
  }
  const contactView=(r,kind)=>'<b>'+E(r.legal_name||r.name||r.title||'Sem nome')+'</b><small>'+E([r.company_name,r.role,r.city,r.status,r.email,r.phone].filter(Boolean).join(' · '))+'</small>';
  async function operations(extra,n){
-  const mod=await import('./operacoes.js?v=1812-6')
+  const mod=await import('./operacoes.js?v=1812-7')
   if(n===generation)return mod.operations({$,val,E,api,btn,field,area,select,bind,access,money,day,localDay,persist,read,mount,open,say,alive:()=>generation===n,saveFile},extra)
  }
  function portfolio(extra,n){return showPortfolio({$,val,E,api,btn,field,area,bind,access,money,day,localDay,persist,read,mount,open,say,alive:()=>generation===n},extra)}
@@ -123,7 +123,7 @@ export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,
     const x=r.data;
     $('#body').innerHTML='<h3>'+E(x.title)+'</h3><div class="jd-bar">'+btn('back','Voltar')+(x.trash?'':btn('edit','Abrir',true))+btn('trash',x.trash?'Restaurar':'Mover para a lixeira')+'</div><p class="prewrap">'+E(x.text||x.company||'')+'</p>';
     bind('back',()=>mount('library'));bind('trash',async()=>{const v=await persist({...x,trash:!x.trash},r);undo=x.trash?null:v;mount('library')});
-    bind('edit',()=>x.source==='ops-v1'&&x.category==='agenda'?mount('studio',{item:r}):x.source==='ops-v1'?mount('operations',{item:r,page:x.category==='prefs'?'config':x.category==='goal'?'money':x.category}):x.source==='portfolio-v1'?mount('portfolio',{item:r}):x.type==='query'?mount('search',{term:x.title}):x.type==='favorite'?open(x.source,x.entity,x.company):mount('studio',{item:r}))
+    bind('edit',()=>x.source==='ops-v1'&&x.category==='agenda'?mount('studio',{item:r}):x.source==='ops-v1'?mount('operations',{item:r,page:x.category==='rule'?'connect':x.category==='prefs'?'config':x.category==='goal'?'money':x.category}):x.source==='portfolio-v1'?mount('portfolio',{item:r}):x.type==='query'?mount('search',{term:x.title}):x.type==='favorite'?open(x.source,x.entity,x.company):mount('studio',{item:r}))
    })
   };
   $('#filter').oninput=draw;$('#scope').onchange=draw;bind('add',()=>mount('studio',{type:'note'}));bind('remind',()=>mount('studio',{type:'reminder'}));$('#undo').hidden=!undo;

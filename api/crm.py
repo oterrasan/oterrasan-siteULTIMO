@@ -236,12 +236,14 @@ class handler(BaseHTTPRequestHandler):
    body={}
    if self.command!='GET':
     origins=set(os.environ.get('CRM_ALLOWED_ORIGINS','https://www.grupoterrasan.com.br,https://grupoterrasan.com.br').split(','))
-    require(self.headers.get('Origin') in origins,403,'Origem não autorizada.')
+    require(self.headers.get('Origin') in origins or (action=='inbound' and not self.headers.get('Origin') and self.headers.get('Authorization','').startswith('Bearer ')),403,'Origem não autorizada.')
     require(self.headers.get('Content-Type','').split(';')[0]=='application/json',415,'Envie JSON.')
     length=int(self.headers.get('Content-Length','0'));require(0<length<=(1600000 if action in ('documents','records') else 65536),413,'Requisição muito grande.')
     body=json.loads(self.rfile.read(length));require(isinstance(body,dict),400,'Requisição inválida.')
    db=connect()
    with db.cursor() as c:
+    if action in ('agenda_feed','inbound','totals'):return self.connector(db,c,query,body)
+    if action=='daily' or (action=='session' and self.headers.get('User-Agent','').startswith('vercel-cron')):return self.daily(db,c)
     if action=='customer_page':return self.customer_page(db,c,body)
     if action=='login':
      require(self.command=='POST',405,'Método inválido.')
@@ -331,6 +333,7 @@ class handler(BaseHTTPRequestHandler):
        if r['found'] is None:dangling+=1
        else:links.add((families[src,r['company_id']][0],src,r['contact_id']))
      return self.send(200,{'digest':hashlib.sha256(json.dumps(summary,separators=(',',':')).encode()).hexdigest(),'members':seen,'groups':len(set(g[0] for g in families.values())),'links':len(links),'missing_contacts':dangling})
+    if action=='integrations':return self.integrations(db,c,user,body)
     if action=='pages':return self.customer_page(db,c,body,user)
     if action=='social':return self.social(c,user,body)
     if action=='desk_import':
@@ -450,6 +453,114 @@ class handler(BaseHTTPRequestHandler):
  def cookie(self,token,age=28800):
   secure='' if os.environ.get('CRM_LOCAL')=='1' else '; Secure'
   return f'jarvis_session={token}; Path=/api/crm; HttpOnly; SameSite=Strict; Max-Age={age}'+secure
+ def integrations(self,db,c,user,body):
+  import re
+  require(self.command=='POST' and is_current_master(user),403,'Acesso restrito.')
+  op=clean(body.get('op'),20);uid=user['id']
+  if op=='status':
+   c.execute("SELECT id,title,body FROM records WHERE base='jarvis_connect' AND kind='permission' AND created_by=%s AND status='active' ORDER BY updated_at DESC",(uid,))
+   keys=[dict(id=r['id'],label=r['title'],expires=json.loads(r['body'])['expires'],scope=json.loads(r['body'])['scope']) for r in c.fetchall()]
+   return self.send(200,dict(items=keys,automatic=len(os.getenv('CRON_SECRET',''))>=24))
+  if op=='issue':
+   label=clean(body.get('label'),80);scope=clean(body.get('scope'),16)
+   require(label and scope in ('inbound','agenda','totals'),400,'Informe nome e finalidade.')
+   key=secrets.token_urlsafe(32)
+   ident=str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis/connect/1/'+key))
+   doc=dict(expires=int(time.time())+90*86400,scope=scope)
+   db.begin()
+   c.execute("INSERT INTO records(id,base,kind,title,status,body,created_by) VALUES(%s,'jarvis_connect','permission',%s,'active',%s,%s)",(ident,label,json.dumps(doc),uid))
+   self.audit(c,user,'enable_'+scope,ident);db.commit()
+   return self.send(200,dict(key=key,id=ident,**doc))
+  if op=='revoke':
+   ident=clean(body.get('id'),36)
+   db.begin()
+   c.execute("UPDATE records SET status='revoked' WHERE id=%s AND base='jarvis_connect' AND kind='permission' AND created_by=%s",(ident,uid))
+   self.audit(c,user,'revoke_access',ident);db.commit()
+   return self.send(200,{'ok':True})
+  if op=='rules':
+   return self.send(200,self.run_rules(db,c,user))
+  raise APIError(400,'Operação desconhecida.')
+ def connector(self,db,c,query,body):
+  import re
+  scope=query['action']
+  require(self.command==('POST' if scope=='inbound' else 'GET'),405,'Método inválido.')
+  key=query.get('key','') if scope=='agenda_feed' else self.headers.get('Authorization','').removeprefix('Bearer ')
+  require(re.fullmatch('[A-Za-z0-9_-]{43}',key),401,'Chave inválida.')
+  ident=str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis/connect/1/'+key))
+  c.execute("SELECT r.body,u.id,u.role,u.login FROM records r JOIN users u ON u.id=r.created_by WHERE r.id=%s AND r.base='jarvis_connect' AND r.kind='permission' AND r.status='active' AND u.active=TRUE",(ident,))
+  user=c.fetchone();require(is_current_master(user),401,'Chave indisponível.')
+  config=json.loads(user['body'])
+  require(config['scope']==('agenda' if scope=='agenda_feed' else scope) and config['expires']>int(time.time()),403,'Chave expirada ou fora do escopo.')
+  uid=user['id']
+  if scope=='inbound':
+   external=clean(body.get('external_id'),100);name=clean(body.get('name'),100);email=clean(body.get('email'),140);note=clean(body.get('note',''),800)
+   require(external and name and re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+',email),400,'Informe external_id, name e email.')
+   day=(datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(hours=3)).date().isoformat()
+   doc=dict(type='reminder',category='agenda',source='ops-v1',title='Novo contato · '+name,due=day,text=email+'\n'+note,email=email)
+   bucket=hashlib.sha256(('inbound:'+ident).encode()).hexdigest()
+   c.execute('INSERT INTO login_attempts(bucket,attempts,window_start) VALUES(%s,1,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE attempts=IF(window_start<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 15 MINUTE),1,attempts+1),window_start=IF(window_start<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 15 MINUTE),UTC_TIMESTAMP(),window_start)',(bucket,))
+   c.execute('SELECT attempts FROM login_attempts WHERE bucket=%s',(bucket,));require(c.fetchone()['attempts']<=60,429,'Limite de registros atingido.')
+   created=self.once(db,c,user,doc,'hook/'+ident+'/'+external)
+   return self.send(200,{'created':created})
+  c.execute("SELECT id,updated_at,body FROM records WHERE base='jarvis_desk' AND kind='desk_item' AND status='active' AND created_by=%s ORDER BY id",(uid,))
+  lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Grupo Terrasan//Jarvis//PT','CALSCALE:GREGORIAN','X-WR-CALNAME:Jarvis']
+  totals={};labels={'obra':'Obra','deal':'Negociação','contract':'Contrato','policy':'Apólice','agenda':'Lembrete','visit':'Visita','approval':'Revisão'}
+  for row in c.fetchall():
+   d=json.loads(row['body'])['value'];k=d.get('category')
+   if d.get('source')!='ops-v1' or not isinstance(k,str) or k not in labels or d.get('closed'):continue
+   if not d.get('due'):continue
+   try:
+    date=datetime.date.fromisoformat(d['due']);end=date+datetime.timedelta(days=1)
+   except (TypeError,ValueError,OverflowError):continue
+   totals[k]=totals.get(k,0)+1
+   if scope=='agenda_feed':
+    stamp=datetime.datetime.fromisoformat(str(row['updated_at'])).strftime('%Y%m%dT%H%M%SZ')
+    event=hashlib.sha256((ident+row['id']).encode()).hexdigest()[:32]
+    lines.extend(['BEGIN:VEVENT','UID:'+event+'@jarvis','DTSTAMP:'+stamp,'LAST-MODIFIED:'+stamp,'DTSTART;VALUE=DATE:'+date.strftime('%Y%m%d'),'DTEND;VALUE=DATE:'+end.strftime('%Y%m%d'),'SUMMARY:Jarvis - '+labels[k]+' '+event[:6],'CLASS:PRIVATE','END:VEVENT'])
+  if scope=='totals':return self.send(200,{'scheduled':totals})
+  raw=('\r\n'.join(lines+['END:VCALENDAR',''])).encode()
+  self.send_response(200);self.send_header('Content-Type','text/calendar; charset=utf-8');self.send_header('Cache-Control','private, no-store');self.send_header('Referrer-Policy','no-referrer');self.send_header('Content-Length',str(len(raw)));self.end_headers();self.wfile.write(raw)
+ def once(self,db,c,user,doc,tag):
+  ident=str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis/job/'+str(user['id'])+'/'+tag))
+  c.execute("SELECT id FROM records WHERE id=%s",(ident,))
+  if c.fetchone():return False
+  encoded=json.dumps(dict(value=doc,rev=str(uuid.uuid4())),ensure_ascii=False)
+  try:
+   db.begin()
+   c.execute("INSERT INTO records(id,base,kind,title,status,body,created_by) VALUES(%s,'jarvis_desk','desk_item',%s,'active',%s,%s)",(ident,doc['title'],encoded,user['id']))
+   self.audit(c,user,'job_created',ident);db.commit()
+   return True
+  except pymysql.err.IntegrityError as e:
+   db.rollback()
+   if e.args[0]!=1062:raise
+   return False
+ def run_rules(self,db,c,user):
+  today=(datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(hours=3)).date()
+  c.execute("SELECT id FROM records WHERE base='jarvis_desk' AND kind='desk_item' AND created_by=%s AND status='active' AND title LIKE 'Regra · %%' LIMIT 1",(user['id'],))
+  if not c.fetchone():return {'created':0,'existing':0,'more':False}
+  c.execute("SELECT id,body FROM records WHERE base='jarvis_desk' AND kind='desk_item' AND created_by=%s AND status='active' ORDER BY id",(user['id'],))
+  data=[(r['id'],json.loads(r['body'])['value']) for r in c.fetchall()]
+  rules=[(i,v) for i,v in data if v.get('source')=='ops-v1' and v.get('category')=='rule' and v.get('enabled') is True]
+  total=0;skipped=0
+  for rid,rule in rules:
+   days=rule.get('days');kind=rule.get('target')
+   if not isinstance(days,int) or not -365<=days<=365 or kind not in ('deal','contract','policy','visit','obra'):continue
+   for ident,d in data:
+    if d.get('source')!='ops-v1' or d.get('category')!=kind or d.get('closed'):continue
+    try:
+     due=datetime.date.fromisoformat(d.get('date'))-datetime.timedelta(days=days)
+    except (ValueError,TypeError,OverflowError):continue
+    if not 0<=(today-due).days<=7:continue
+    if total>=20:return {'created':total,'more':True,'existing':skipped}
+    task=dict(source='ops-v1',category='agenda',type='reminder',due=due.isoformat(),title=(str(rule.get('task','Contato'))+' · '+str(d.get('title','')))[:150],text='Regra automática · '+str(rule.get('task',''))[:120]+'\n'+str(d.get('title',''))[:160],company=d.get('company'),origin=ident)
+    if self.once(db,c,user,task,'rule/'+rid+'/'+ident+'/'+task['due']):total+=1
+    else:skipped+=1
+  return {'created':total,'existing':skipped,'more':False}
+ def daily(self,db,c):
+  secret=os.getenv('CRON_SECRET','')
+  require(self.command=='GET' and len(secret)>=24 and hmac.compare_digest(self.headers.get('Authorization',''),'Bearer '+secret),403,'Agendamento indisponível.')
+  c.execute("SELECT DISTINCT u.id,u.role,u.login FROM users u JOIN records r ON r.created_by=u.id WHERE u.active=TRUE AND u.role='admin' AND r.base='jarvis_desk' AND r.kind='desk_item' AND r.status='active'")
+  return self.send(200,{'created':sum(self.run_rules(db,c,user)['created'] for user in c.fetchall() if is_current_master(user))})
  def customer_page(self,db,c,body,user=None):
   import re
   require(self.command=='POST',405,'Use POST.')

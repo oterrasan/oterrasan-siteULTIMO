@@ -211,6 +211,10 @@ async function hRender(request){
  if(page==='assistant'){$('#hx-body').innerHTML=hAssistant();$('#hx-ask').onsubmit=e=>{e.preventDefault();hAsk(e.target.question.value)};return}
  if(['communication','search'].includes(page))return hSearch(request);
  const mode=['agenda','billing'].includes(page)?'home':page;
+ if(mode==='home'&&master()){
+  const key='jarvis.rules.'+user.id+'.'+localDay()
+  try{if(!sessionStorage.getItem(key)){const run=await api('integrations',{}, {op:'rules'});if(!run.more)sessionStorage.setItem(key,'1')}}catch{notice('Não foi possível verificar os lembretes automáticos. Confira Integrações.')}
+ }
  const d=await api('hub',{mode,area:scopeArea,...(mode==='performance'?{aggregate:1}:{}),...(mode==='home'?{period:'today'}:{}),...hubFilter,...(page==='home'?{period:'briefing'}:{})});
  if(request!==renderSequence)return;
  if(mode==='performance'&&d.groups){
@@ -436,7 +440,7 @@ function jBadge(a,both){const supplier=hName(a)==='Fornecedores';return '<span c
 let deskInstance=null,deskModule=null,deskArgs=null;
 async function getDesk(){
  if(!deskInstance){
-  const m=await (deskModule??=import('/crm/desk.js?v=1812-6'));
+  const m=await (deskModule??=import('/crm/desk.js?v=1812-7'));
   deskInstance??=m.createDesk({api,esc,money,num,day:hDay,localDay,notice,access:()=>({id:user.id,name:user.name,scope:scopeArea}),open:async(a,k,id)=>{
    if(!bases[a]||!['companies','contacts','notes','proposals','tasks'].includes(k))throw Error('Origem indisponível.');
    if(['companies','contacts'].includes(k)){deskInstance.close();hReset(a);view=k;buildMenu();return detail(id)}

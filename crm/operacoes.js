@@ -46,7 +46,7 @@ export async function operations(ctx,extra={}){
  const ongoing=plans.filter(r=>!r.data.closed)
  const prefs=items.find(r=>r.data.category==='prefs'),settings=prefs?.data||{}
  const date=v=>new Date(v*1000).toLocaleString('pt-BR')
- const tabs={home:'Prioridades',...Object.fromEntries(Object.entries(kinds).map(([id,k])=>[id,k[0]])),money:'Metas e comissões',agenda:'Calendário',pages:'Portal do cliente',field:'Em campo',docs:'Leitura',art:'Artes',approval:'Aprovações',config:'Regras e marca'}
+ const tabs={home:'Prioridades',...Object.fromEntries(Object.entries(kinds).map(([id,k])=>[id,k[0]])),money:'Metas e comissões',agenda:'Calendário',pages:'Portal do cliente',field:'Em campo',docs:'Leitura',art:'Artes',approval:'Aprovações',connect:'Integrações',config:'Regras e marca'}
  const page=extra.page||extra.item?.data.category||'home'
  const buttons=(obj,attr)=>Object.entries(obj).map(([id,s])=>'<button '+attr+'="'+id+'" aria-pressed="'+(id===page)+'">'+E(s)+'</button>').join('')
  $('#body').innerHTML='<div id="jo"><section><div><small></small><h2>'+E(tabs[page])+'</h2></div>'+btn('new','Novo negócio',true)+'</section><div class="jo-nav">'+buttons(tabs,'data-op')+'</div>'+(data.more?'<p>Recorte dos 500 itens mais recentes da Biblioteca. Os totais consideram somente esse recorte.</p>':'')+'<div id="opBody"></div><p id="opStatus" role="status"></p></div>'
@@ -305,6 +305,7 @@ export async function operations(ctx,extra={}){
  }
  if(extra.item&&Object.hasOwn(kinds,page))return edit(page,extra.item)
  if(extra.create)return edit(page)
+ if(page==='connect'){const {connect}=await import('./integracoes.js?v=1812-7');if(alive())return connect({...ctx,items,view,notice,go})}
  if(page==='config')return config()
  if(page==='agenda')return agenda({view,btn,field,bind,E,items,today,saveFile,persist,notice,alive,day})
  if(page==='money')return moneyPanel()
