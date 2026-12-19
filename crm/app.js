@@ -11,6 +11,11 @@ async function api(action,params={},data,method='POST',signal){
 }
 function notice(text){$('#notice').textContent=text;$('#notice').hidden=false;setTimeout(()=>$('#notice').hidden=true,5000);}
 let dayPanel
+function ensureDay(){
+ if(master()&&globalThis.jarvisDay){
+  dayPanel??=globalThis.jarvisDay({api,esc,icon:jIcon,go:hOpen,desk:goDesk,modal,money,record:hRecord,company:hCompany,notice,user,scope:()=>scopeArea,closed:hClosed,areas:hAreas,areaName:hName,context:()=>view==='companies'?current:null,ask:hAsk,edit:(a,k,v)=>{if(a)base=a;return editRecord(v,k)}})
+ }
+}
 function showLogin(){dayPanel?.dispose();dayPanel=null;try{if(user?.id)sessionStorage.removeItem('jarvis.studio.'+user.id)}catch{}deskInstance?.close();deskInstance=null;deskArgs=null;renderSequence++;$('#workspace').hidden=true;$('#login').hidden=false;}
 
 // Jarvis — painel do master. Cada edição usa a origem do registro.
@@ -228,7 +233,7 @@ async function hRender(request){
  hubData=d;
  $('#hx-body').innerHTML=mode==='home'?hHome(d):mode==='map'?hMap(d):mode==='files'?hFiles(d):['sales','performance'].includes(mode)?hSales(d):hDirectory(d);
  if(page==='home'&&master()&&globalThis.jarvisDay){
-  dayPanel??=globalThis.jarvisDay({api,esc,icon:jIcon,go:hOpen,desk:goDesk,modal,money,record:hRecord,company:hCompany,notice,user,scope:()=>scopeArea,closed:hClosed,areas:hAreas,areaName:hName,context:()=>view==='companies'?current:null,ask:hAsk,edit:(a,k,v)=>{if(a)base=a;return editRecord(v,k)}})
+  ensureDay()
   dayPanel.home(d)
  }
  
@@ -416,7 +421,7 @@ function form(label,fields,save,afterSave){modal(label,`<form id="editor"><div c
   }finally{delete editor.dataset.saving;submit.disabled=false}
  };
 }
-async function boot(){try{const s=await api('session');user=s.user;bases=s.bases;base=bases.construcompras?'construcompras':Object.keys(bases)[0]||'';$('#user-name').textContent=user.name;$('#today').textContent=new Date().toLocaleDateString('pt-BR',{day:'numeric',month:'long',year:'numeric'});$('#login').hidden=true;$('#workspace').hidden=false;scopeArea="";hubPage="home";hubFilter={};buildMenu();const route=new URLSearchParams(location.hash.slice(1));if(bases[route.get('base')]&&['companies','contacts'].includes(route.get('entity'))&&route.get('id')){base=route.get('base');view=route.get('entity');buildMenu();await detail(route.get('id'));}else{hReset(base);view='hub';await render();}}catch(e){showLogin();if(!e.message.includes('Entre para'))$('#login-status').textContent=e.message;}}
+async function boot(){try{const s=await api('session');user=s.user;bases=s.bases;base=bases.construcompras?'construcompras':Object.keys(bases)[0]||'';$('#user-name').textContent=user.name;$('#today').textContent=new Date().toLocaleDateString('pt-BR',{day:'numeric',month:'long',year:'numeric'});$('#login').hidden=true;$('#workspace').hidden=false;scopeArea="";hubPage="home";hubFilter={};buildMenu();ensureDay();const route=new URLSearchParams(location.hash.slice(1));if(bases[route.get('base')]&&['companies','contacts'].includes(route.get('entity'))&&route.get('id')){base=route.get('base');view=route.get('entity');buildMenu();await detail(route.get('id'));}else{hReset(base);view='hub';await render();}}catch(e){showLogin();if(!e.message.includes('Entre para'))$('#login-status').textContent=e.message;}}
 const jPaths={
 clock:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2',
 wallet:'M3 7V5l14-3v5M3 7h18v14H3zM21 12h-6v4h6',

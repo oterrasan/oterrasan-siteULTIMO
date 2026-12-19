@@ -19,9 +19,9 @@ window.jarvisDay=ctx=>{
  const button=(id,label)=>'<button type="button" data-jx="'+E(id)+'">'+label+'</button>'
  const close=()=>document.querySelector('#modal').close()
  const mount=document.querySelector('#workspace')
- let area,data,insights,articles=[],filter='',source='',topic='',limit=8,marked=false,days=pref.days||30,seq=0
+ let temp=null,relatedOnly=false,area,data,insights,articles=[],filter='',source='',topic='',limit=8,marked=false,days=pref.days||30,seq=0
  const layer=(title,body)=>modal(title,'<div class="jx-pop">'+body+'</div>')
- const strip='<div class="jx-top"><div><span>MINHA MESA</span> / Visão geral</div><div>'+button('alerts',icon('clock')+' Pendências <b id="jx-n"></b>')+button('settings',icon('settings')+' Personalizar')+'</div></div>'
+ const strip='<div class="jx-top"><div><span>MINHA MESA</span> / Visão geral</div><div>'+button('toNews',icon('registry')+' Notícias')+button('alerts',icon('clock')+' Pendências <b id="jx-n"></b>')+button('settings',icon('settings')+' Personalizar')+'</div></div>'
  const boxes=()=>order().filter(k=>!hidden(k)).map(k=>'<section class="jx-card jx-'+k+'" id="jx-'+k+'"></section>').join('')
  const title=(s,action='')=>'<div class="jx-title"><h3>'+s+'</h3>'+action+'</div>'
  const get=id=>document.getElementById('jx-'+id)
@@ -40,7 +40,7 @@ window.jarvisDay=ctx=>{
  function briefing(){
   const n=Number(data.counts.late),h=Number(data.counts.today),due=insights?.due||[]
   const related=articles.filter(a=>a.rank>0).length
-  set('brief',title('Briefing Jarvis',button('assist','Perguntar ✦'))+'<p>'+(n?'Comece pelas '+fmt(n)+' pendências em atraso.':h?'Comece pelos compromissos de hoje.':'Agenda em dia. Aproveite para retomar conversas.')+'</p><div class="jx-picks">'+(n?'<button data-hfullagenda="late">Priorizar atrasos →</button>':'')+(due.length?button('deadlines','Revisar propostas com prazo em até 7 dias →'):'')+button('inactive','Clientes sem relato há 30 dias →')+(related?button('related',fmt(related)+' notícias de interesse →'):'')+(data.reminders?.length?button('alerts','Conferir lembretes →'):'')+'</div>')
+  set('brief',title('Briefing Jarvis',button('assist','Perguntar ✦'))+'<p>'+(n?'Comece pelas '+fmt(n)+' pendências em atraso.':h?'Comece pelos compromissos de hoje.':'Agenda em dia. Aproveite para retomar conversas.')+'</p><div class="jx-picks">'+(n?'<button data-hfullagenda="late">Priorizar atrasos →</button>':'')+(due.length?button('deadlines','Revisar propostas com prazo em até 7 dias →'):'')+button('inactive','Clientes sem relato há 30 dias →')+(related?button('related',fmt(related)+(related===1?' notícia de interesse →':' notícias de interesse →')):'')+(data.reminders?.length?button('alerts','Conferir lembretes →'):'')+'</div>')
  }
  function rows(list,when){
   return list?.length?list.map(r=>'<div class="jx-row"><div>'+record(r)+(r.company_id?'<br>'+company(r):'')+'</div><small>'+E(String(r[when]).slice(0,10).split('-').reverse().join('/'))+'</small></div>').join(''):empty('Sem registros neste recorte.')
@@ -77,12 +77,12 @@ window.jarvisDay=ctx=>{
  let warning='',updated=''
  function draw(){
   if(!get('feed'))return
-  const list=articles.filter(a=>(!source||source===a.source)&&(!topic||a.topics.includes(topic))&&(!marked||pref.saved?.includes(a.url))&&fold(a.title+' '+a.summary+' '+a.category).includes(fold(filter)))
+  const list=articles.filter(a=>(!relatedOnly||a.rank>0)&&(!source||source===a.source)&&(!topic||a.topics.includes(topic))&&(!marked||pref.saved?.includes(a.url))&&fold(a.title+' '+a.summary+' '+a.category).includes(fold(filter)))
   set('feed','<small>'+E(warning)+' '+list.length+' matérias · consulta '+E(updated)+'</small><div class="jx-feed">'+list.slice(0,limit).map(a=>'<button data-jx="read:'+a.id+'">'+(a.image?'<img loading="lazy" referrerpolicy="no-referrer" alt="" src="'+E(a.image)+'">':'')+'<span><small>'+E(a.source)+' · '+date(a.date)+(a.rank?' · Para você':'')+'</small><b>'+E(a.title)+'</b></span></button>').join('')+'</div>'+(list.length>limit?button('more','Ver mais matérias'):'')+(!list.length?empty('Nenhuma matéria para esses filtros.'):''))
  }
  async function news(){
   if(!get('news'))return
-  if(!get('feed'))set('news',title('Notícias e informações',button('refresh','Atualizar ↻'))+'<div class="jx-filters"><input id="jx-find" type="search" placeholder="Buscar notícia" aria-label="Buscar notícia"><select id="jx-src" aria-label="Portal"><option value="">Ambos os portais</option><option>Valor Capital</option><option>Brasil ON</option></select><select id="jx-topic" aria-label="Tema"><option value="">Todos os temas</option>'+Object.keys(sectors).map(s=>'<option>'+s+'</option>').join('')+'</select>'+button('saved','Salvas ☆')+'</div><div id="jx-feed">Consultando os portais…</div>')
+  if(!get('feed'))set('news',title('Notícias e informações',button('refresh','Atualizar ↻'))+'<div class="jx-filters"><input id="jx-find" type="search" placeholder="Buscar notícia" aria-label="Buscar notícia"><select id="jx-src" aria-label="Portal"><option value="">Ambos os portais</option><option>Valor Capital</option><option>Brasil ON</option></select><select id="jx-topic" aria-label="Tema"><option value="">Todos os temas</option>'+Object.keys(sectors).map(s=>'<option>'+s+'</option>').join('')+'</select>'+button('relevant','Para você')+button('saved','Salvas ☆')+'</div><div id="jx-feed">Consultando os portais…</div>')
   try{
    const d=await read('/api/jarvis-news')
    if(!active())return
@@ -134,18 +134,19 @@ window.jarvisDay=ctx=>{
 
  async function action(id){
   const [k,v]=id.split(':'),a=chosen
-  if(k==='settings')return settings()
+  if(k==='settings'){temp=JSON.stringify(pref);settings();document.getElementById('modal').addEventListener('close',()=>{if(temp){pref=JSON.parse(temp);temp=null}},{once:true});return}
   if(k==='up'){const o=order(),i=o.indexOf(v);if(i>0){o.splice(i,1);o.splice(i-1,0,v);pref.order=o;settings()}return}
   if(k==='apply'||k==='reset'){
    if(k==='reset'){pref.order=[];pref.hidden=[]}else{pref.goal={...pref.goal,[days]:Math.max(0,Number(get('goal').value))}}
-   save();close();return go('home')
+   temp=null;save();close();return go('home')
   }
   if(k==='days'||k==='retry'){if(v){days=Number(v);pref.days=days;save()}return charts()}
   if(k==='alerts')return layer('Pendências','<p>'+fmt(data.counts.late)+' em atraso · '+fmt(data.counts.today)+' para hoje</p>'+button('late','Atrasos')+button('agendaList','Hoje')+(data.reminders||[]).map(r=>'<p>'+E(r.title)+' · '+E(r.due)+'</p>').join('')+button('library','Lembretes na Biblioteca'))
   if(k==='library'){close();return desk('library')}
   if(k==='markets')return layer('Indicadores · horário de Brasília',ctx.sources)
   if(k==='historyList'||k==='deadlines')return jump('history')
-  if(k==='toNews'||k==='related'){close();return jump('news')}
+  if(k==='relevant'){relatedOnly=!relatedOnly;document.querySelector('[data-jx="relevant"]').setAttribute('aria-pressed',relatedOnly);return draw()}
+  if(k==='toNews'||k==='related'){close();if(get('feed')){relatedOnly=k==='related';document.querySelector('[data-jx="relevant"]').setAttribute('aria-pressed',relatedOnly);draw()}return jump('news')}
   if(k==='performance')return go(k)
   if(k==='bar'){
    const i=Number(v),n=Math.min(days,10),start=Date.parse(insights.start),day=j=>new Date(start+j*86400000).toISOString().slice(0,10)
@@ -200,7 +201,7 @@ window.jarvisDay=ctx=>{
   host.append(root);if(hero)get('hero').append(hero);if(short)get('short').append(short);if(plan&&get('agenda'))get('agenda').append(plan)
   host.replaceChildren(root)
   set('n',fmt(Number(d.counts.today)+Number(d.counts.late)+(d.reminders?.length||0)))
-  source=topic=filter='';marked=false;limit=8
+  source=topic=filter='';marked=false;relatedOnly=false;limit=8
   briefing();charts();news();market()
   const keyJump=key+'.jump';try{const dest=sessionStorage.getItem(keyJump);if(dest){sessionStorage.removeItem(keyJump);get(dest)?.scrollIntoView()}}catch{}
   clearInterval(ticker);ticker=setInterval(()=>{if(!active())return clearInterval(ticker);if(!document.hidden){news();market()}},600000)
