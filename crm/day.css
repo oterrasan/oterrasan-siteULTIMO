@@ -70,8 +70,11 @@
 .jx-run,.jx-strip{display:flex;width:max-content;align-items:center}
 .jx-run{animation:jx-slide 62s linear infinite}
 @keyframes jx-slide{to{transform:translateX(-50%)}}
-#jx .jx-strip a{color:#c9dce1;font-size:13px;text-decoration:none;white-space:nowrap;padding:6px 20px;border-left:1px solid #ffffff28}
-#jx .jx-strip a:hover{text-decoration:underline}
+#jx .jx-tape .jx-strip a{background:#102d38;color:#eef8ff;font-size:14px;font-weight:550;border-radius:0;box-shadow:none;text-decoration:none;white-space:nowrap;padding:6px 20px;border-left:1px solid #ffffff28}
+#jx .jx-tape .jx-strip a:is(:hover,:focus-visible){background:#174456;color:white;text-decoration:underline;text-underline-offset:3px}
+#jx .jx-tape .jx-strip a:focus-visible{outline:2px solid #9decd8;outline-offset:-2px}
+#jx .jx-tape .jx-strip a b{color:white;font-weight:700}
+#jx .jx-tape .jx-strip a span{font-weight:700}
 .jx-strip b{color:white;font-variant-numeric:tabular-nums;margin:0 7px}
 .jx-strip .rise{color:#7deac0}.jx-strip .fall{color:#ffacaa}
 #jx .jx-tape button{background:#ffffff12;color:white;border-color:#ffffff32}
