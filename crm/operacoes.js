@@ -1,4 +1,4 @@
-import {agenda,calendar} from './agenda-ops.js?v=1812-5'
+import {agenda,calendar} from './agenda-ops.js?v=1812-10'
 import {learn,signals} from './projecao.js?v=1812-5'
 import {extendForm,workStatus} from './setores.js?v=1812-4'
 const kinds={
@@ -347,7 +347,7 @@ export async function operations(ctx,extra={}){
  if(extra.create)return edit(page)
  if(page==='connect'){const {connect}=await import('./integracoes.js?v=1812-7');if(alive())return connect({...ctx,items,view,notice,go})}
  if(page==='config')return config()
- if(page==='agenda')return agenda({view,btn,field,bind,E,items,today,saveFile,persist,notice,alive,day})
+ if(page==='agenda')return agenda({api,go,view,btn,field,bind,E,items,today,saveFile,persist,notice,alive,day})
  if(page==='money')return moneyPanel()
  if(page==='pages')return pages()
  if(page==='field')return visits()

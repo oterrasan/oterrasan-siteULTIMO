@@ -333,6 +333,7 @@ class handler(BaseHTTPRequestHandler):
        if r['found'] is None:dangling+=1
        else:links.add((families[src,r['company_id']][0],src,r['contact_id']))
      return self.send(200,{'digest':hashlib.sha256(json.dumps(summary,separators=(',',':')).encode()).hexdigest(),'members':seen,'groups':len(set(g[0] for g in families.values())),'links':len(links),'missing_contacts':dangling})
+    if action=='calendar':return self.calendar_api(db,c,user,body)
     if action=='scheduled':return self.scheduled(db,c,user,body)
     if action=='integrations':return self.integrations(db,c,user,body)
     if action=='pages':return self.customer_page(db,c,body,user)
@@ -455,6 +456,121 @@ class handler(BaseHTTPRequestHandler):
  def cookie(self,token,age=28800):
   secure='' if os.environ.get('CRM_LOCAL')=='1' else '; Secure'
   return f'jarvis_session={token}; Path=/api/crm; HttpOnly; SameSite=Strict; Max-Age={age}'+secure
+ def calendar_api(self,db,c,user,body):
+  import base64,http.client,re
+  from urllib.parse import urlencode,quote
+  from cryptography.fernet import Fernet,InvalidToken
+  require(self.command=='POST' and is_current_master(user),403,'Acesso restrito.')
+  uid=str(user['id']);op=clean(body.get('op'),20)
+  redirect='https://www.grupoterrasan.com.br/crm/calendario.html'
+  def settings(p):
+   return [os.getenv('JARVIS_'+p.upper()+'_'+s,'') for s in ['CLIENT_ID','CLIENT_SECRET']]
+  def load(p):
+   c.execute("SELECT body FROM records WHERE id=%s AND base='jarvis_connect' AND kind='calendar' AND created_by=%s",(slot(p),uid))
+   row=c.fetchone()
+   if not row:return {}
+   try:return json.loads(vault(p).decrypt(row['body'].encode()))
+   except InvalidToken:return {}
+  def slot(p):return str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis/calendar/'+uid+'/'+p))
+  def vault(p):
+   return Fernet(base64.urlsafe_b64encode(hmac.new(os.environ['CRM_DB_PASSWORD'].encode(),('jarvis/calendar/v1/'+uid+'/'+p).encode(),hashlib.sha256).digest()))
+  def store(p,obj):
+   raw=vault(p).encrypt(json.dumps(obj).encode()).decode()
+   c.execute("INSERT INTO records(id,base,kind,title,status,body,created_by) VALUES(%s,'jarvis_connect','calendar',%s,'active',%s,%s) ON DUPLICATE KEY UPDATE body=%s",(slot(p),p,raw,uid,raw))
+  if op=='status':
+   return self.send(200,dict(providers={p:dict(ready=all(settings(p)),linked=bool(load(p).get('refresh'))) for p in ('google','microsoft')},redirect=redirect))
+  p=clean(body.get('provider'),20)
+  require(p in ('google','microsoft'),400,'Calendário inválido.')
+  g=p=='google';cfg=load(p)
+  if op=='disconnect':
+   store(p,{});self.audit(c,user,'calendar_disconnect',p)
+   return self.send(200,{'ok':True})
+  client,secret=settings(p)
+  require(client and secret,409,'Aplicativo ainda não configurado.')
+  scope='https://www.googleapis.com/auth/calendar.events.owned' if g else 'offline_access Calendars.ReadWrite'
+  microsoft='https://login.microsoftonline.com/common/oauth2/v2.0/'
+  if op=='start':
+   require(not cfg.get('refresh'),409,'Desconecte a conta anterior antes de continuar.')
+   verifier=secrets.token_urlsafe(48)
+   state=p+'.'+secrets.token_urlsafe(32)
+   store(p,dict(state=state,verifier=verifier,expires=int(time.time())+600))
+   args=dict(client_id=client,redirect_uri=redirect,scope=scope,response_type='code',state=state,code_challenge_method='S256',code_challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip('='))
+   if g:args.update(prompt='consent',access_type='offline')
+   return self.send(200,{'url':('https://accounts.google.com/o/oauth2/v2/auth' if g else microsoft+'authorize')+'?'+urlencode(args)})
+  def remote(host,path,method='GET',payload=None,token=None):
+   headers={'Accept':'application/json'}
+   if token:headers['Authorization']='Bearer '+token
+   raw=None
+   if payload is not None:
+    headers['Content-Type']='application/json' if token else 'application/x-www-form-urlencoded'
+    raw=json.dumps(payload).encode() if token else urlencode(payload).encode()
+   con=http.client.HTTPSConnection(host,timeout=6)
+   try:
+    con.request(method,path,body=raw,headers=headers)
+    r=con.getresponse();data=r.read(512000)
+    require(200<=r.status<300,409,'A agenda recusou a alteração ou o evento foi alterado. Confira a conta e sincronize novamente.')
+    return json.loads(data) if data else {}
+   except (OSError,http.client.HTTPException,ValueError):raise APIError(502,'Não houve confirmação do calendário externo.')
+   finally:con.close()
+  def exchange(fields):
+   fields.update(client_id=client,client_secret=secret)
+   return remote('oauth2.googleapis.com' if g else 'login.microsoftonline.com','/token' if g else '/common/oauth2/v2.0/token','POST',fields)
+  if op=='callback':
+   require(cfg.get('expires',0)>time.time() and hmac.compare_digest(cfg.get('state',''),clean(body.get('state'),140)),403,'Conexão expirada. Recomece no Jarvis.')
+   out=exchange(dict(grant_type='authorization_code',code=clean(body.get('code'),6000),redirect_uri=redirect,code_verifier=cfg['verifier']))
+   require(out.get('refresh_token'),409,'A conta não forneceu acesso contínuo. Revise as permissões.')
+   store(p,dict(refresh=out['refresh_token'],account=secrets.token_hex(12)))
+   self.audit(c,user,'calendar_connect',p)
+   return self.send(200,{'ok':True})
+  require(op in ('push','pull') and cfg.get('refresh') and body.get('confirmed') is True,409,'Conecte e confirme o calendário.')
+  ident=clean(body.get('id'),36)
+  c.execute("SELECT body FROM records WHERE base='jarvis_desk' AND kind='desk_item' AND created_by=%s AND status='active' AND id=%s",(uid,ident))
+  row=c.fetchone();require(row,404,'Lembrete indisponível.')
+  doc=json.loads(row['body']);d=doc['value']
+  require(doc['rev']==body.get('rev') and d.get('source')=='ops-v1' and d.get('category') in ('deal','policy','visit','contract','obra','agenda') and d.get('due'),409,'Reabra um compromisso com data ativa.')
+  day=datetime.date.fromisoformat(d['due'])
+  match=str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis/sync/'+uid+'/'+cfg['account']+'/'+ident))
+  c.execute("SELECT body FROM records WHERE base='jarvis_connect' AND kind='pair' AND created_by=%s AND id=%s",(uid,match))
+  linked=c.fetchone();pair=json.loads(linked['body']) if linked else {}
+  require(op=='push' or pair.get('event'),409,'Exporte o compromisso antes de buscar mudanças.')
+  keys=exchange(dict(grant_type='refresh_token',refresh_token=cfg['refresh']))
+  require(keys.get('access_token'),409,'Renove a autorização.')
+  if keys.get('refresh_token'):
+   cfg['refresh']=keys['refresh_token'];store(p,cfg)
+  path='/calendar/v3/calendars/primary/events' if g else '/v1.0/me/events'
+  def events(method='GET',payload=None):
+   url=path+('/'+quote(pair['event'],safe='') if pair.get('event') else '')
+   return remote('www.googleapis.com' if g else 'graph.microsoft.com',url,method,payload,keys['access_token'])
+  def stamp(date):return {'date':str(date)} if g else {'dateTime':str(date)+'T00:00:00','timeZone':'UTC'}
+  if op=='push':
+   fields=dict(start=stamp(day),end=stamp(day+datetime.timedelta(days=1)))
+   title=clean(d['title'],160)
+   if g:
+    fields['summary']=title
+    if not linked:fields['id']=match.replace('-','')
+   else:
+    fields.update(subject=title,isAllDay=True)
+    if not linked:fields['transactionId']=match
+   event=events('PATCH' if linked else 'POST',fields)
+   if not linked:
+    require(event.get('id'),409,'Evento sem confirmação.')
+    c.execute("INSERT INTO records(id,base,kind,title,status,body,created_by) VALUES(%s,'jarvis_connect','pair',%s,'active',%s,%s)",(match,p,json.dumps(dict(event=event['id'])),uid))
+  else:
+   event=events()
+   require(event.get('status')!='cancelled' and not event.get('isCancelled') and (event.get('start',{}).get('date') if g else event.get('isAllDay')),409,'Apenas eventos de dia inteiro, não cancelados.')
+   date=datetime.date.fromisoformat((event['start']['date'] if g else event['start']['dateTime'][:10]))
+   require(2000<=date.year<=9998,409,'Data fora do período aceito.')
+   if not body.get('acceptDate'):return self.send(200,{'preview':str(date)})
+   require(str(date)==body.get('acceptDate'),409,'A data mudou. Confira novamente.')
+   db.begin()
+   c.execute("SELECT body FROM records WHERE id=%s AND base='jarvis_desk' AND kind='desk_item' AND created_by=%s AND status='active' FOR UPDATE",(ident,uid))
+   current=c.fetchone()
+   require(current and json.loads(current['body'])['rev']==doc['rev'],409,'Registro alterado. Reabra o calendário.')
+   d['due']=str(date);doc['rev']=str(uuid.uuid4())
+   c.execute("UPDATE records SET body=%s,updated_at=UTC_TIMESTAMP() WHERE id=%s",(json.dumps(doc,ensure_ascii=False),ident))
+   db.commit()
+  self.audit(c,user,'calendar_'+op,ident)
+  return self.send(200,{'ok':True})
  def integrations(self,db,c,user,body):
   import re
   require(self.command=='POST' and is_current_master(user),403,'Acesso restrito.')
