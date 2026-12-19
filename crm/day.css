@@ -83,4 +83,18 @@
 .jx-tape.paused .jx-window,.jx-window:focus-within{overflow-x:auto;scrollbar-width:thin}
 .jx-tape.paused .jx-strip[inert],.jx-window:focus-within .jx-strip[inert]{display:none}
 @media(max-width:650px){.jx-tape{flex-wrap:wrap}.jx-window{order:3;flex-basis:100%}.jx-tape strong{margin-right:auto}}
+#workspace #menu .owner-link .ji{color:#007764}
+#workspace #menu .owner-link[data-view=owner_admin]{border-top:1px solid #d8e5e5;margin-top:4px}
+#workspace #menu .owner-link[data-desk=tools]{border-bottom:1px solid #d8e5e5;margin-bottom:4px}
+#workspace:has(#owner-panel):not([hidden]){display:flex;flex-direction:column;height:100dvh;min-height:0;overflow:hidden}
+#workspace:has(#owner-panel) .layout{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}
+#workspace:has(#owner-panel) .layout>aside{max-height:100%;overflow:auto;position:static}
+#workspace main:has(#owner-panel){padding:0;overflow:hidden;min-height:0;align-self:stretch}
+#owner-panel{display:flex;flex-direction:column;height:100%;min-height:0;background:white}
+#owner-panel iframe{display:block;flex:1;min-height:0;width:100%;border:0}
+.owner-bar{display:flex;align-items:center;justify-content:space-between;padding:8px 14px;border-bottom:1px solid #dce5e7;font-size:14px}
+#owner-panel .owner-bar a{font-size:12px;color:#006656}
+#workspace:has(#owner-panel) .jx-fab{right:12px;bottom:4px;font-size:11px;padding:4px 11px}
+@media(max-width:850px){#workspace:has(#owner-panel) .layout{display:flex;flex-direction:column}#workspace:has(#owner-panel) .layout>aside{flex:none;max-height:86px}#workspace main:has(#owner-panel){flex:1}}
+
 

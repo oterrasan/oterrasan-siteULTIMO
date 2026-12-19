@@ -267,7 +267,13 @@ class handler(BaseHTTPRequestHandler):
     if user['role']=='admin':user['bases']=list(BASES)
     if action=='logout':
      require(self.command=='POST',405,'Método inválido.');c.execute('DELETE FROM sessions WHERE token_hash=%s',(digest,));return self.send(200,{'ok':True},self.cookie('',0))
-    if action=='session':return self.send(200,{'user':user,'bases':{b:BASES[b] for b in user['bases'] if b in BASES}})
+    if action=='session':return self.send(200,{'user':user,'owner_menu':is_current_master(user),'bases':{b:BASES[b] for b in user['bases'] if b in BASES}})
+    if action=='owner_panel':
+     require(self.command=='GET' and is_current_master(user),403,'Acesso restrito ao titular.')
+     urls={'admin':'https://www.ovalorcapital.com.br/admin/','group':'/'}
+     panel=query.get('panel','')
+     require(panel in urls,400,'Painel inválido.')
+     return self.send(200,{'url':urls[panel]})
     if action=='users':return self.users(c,user,body)
     if action=='password':return self.change_password(c,user,body)
     base=query.get('base','');require(base in BASES and base in user['bases'],403,'Sem acesso a esta base.')

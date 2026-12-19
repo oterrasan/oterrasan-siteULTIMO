@@ -1,6 +1,6 @@
 const $=s=>document.querySelector(s), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let user,bases={},base='',view='dashboard',offset=0,search='',stateFilter='',unlinkedOnly=false,current=null,records=[],userRows=[],renderSequence=0,recordOpenSequence=0,currentRecord=null,recordFilters={},ownerFilter='',reportRows=[],reportView='geral',agendaMode='list',agendaMonth=localDay().slice(0,7),groupFilterName='',returnTo=null,listScroll=null;
-const names={hub:'Visão geral',invoices:'Faturamento',dashboard:'Visão geral',companies:'Empresas',contacts:'Contatos',products:'Linhas de Produtos',proposals:'Propostas',tasks:'Agenda',notes:'Relatos e atendimentos',tickets:'Chamados',pipeline:'Funil comercial',market:'Mercado',productivity:'Produtividade',support:'Suporte',groups:'Grupos',reports:'Relatórios',users:'Usuários',settings:'Configurações',registry:'Cadastro'};
+const names={owner_admin:'Admin',owner_group:'Grupo Terrasan',hub:'Visão geral',invoices:'Faturamento',dashboard:'Visão geral',companies:'Empresas',contacts:'Contatos',products:'Linhas de Produtos',proposals:'Propostas',tasks:'Agenda',notes:'Relatos e atendimentos',tickets:'Chamados',pipeline:'Funil comercial',market:'Mercado',productivity:'Produtividade',support:'Suporte',groups:'Grupos',reports:'Relatórios',users:'Usuários',settings:'Configurações',registry:'Cadastro'};
 const money=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const num=v=>Number(v||0).toLocaleString('pt-BR');
 function ownerDisplay(row){const date=String(row.owner_snapshot_at||'').slice(0,10).split('-').reverse().join('/');return esc(row.owner)+(row.owner_source==='archive'?'<br><small class="muted">Acervo de '+esc(date)+'</small>':'');}
@@ -16,7 +16,7 @@ function ensureDay(){
   dayPanel??=globalThis.jarvisDay({api,esc,icon:jIcon,go:hOpen,desk:goDesk,modal,money,record:hRecord,company:hCompany,notice,user,scope:()=>scopeArea,closed:hClosed,areas:hAreas,areaName:hName,context:()=>view==='companies'?current:null,ask:hAsk,edit:(a,k,v)=>{if(a)base=a;return editRecord(v,k)}})
  }
 }
-function showLogin(){dayPanel?.dispose();dayPanel=null;try{if(user?.id)sessionStorage.removeItem('jarvis.studio.'+user.id)}catch{}deskInstance?.close();deskInstance=null;deskArgs=null;renderSequence++;$('#workspace').hidden=true;$('#login').hidden=false;}
+function showLogin(){ownerMenu=false;clearInterval(ownerTimer);document.getElementById?.('owner-panel')?.remove();dayPanel?.dispose();dayPanel=null;try{if(user?.id)sessionStorage.removeItem('jarvis.studio.'+user.id)}catch{}deskInstance?.close();deskInstance=null;deskArgs=null;renderSequence++;$('#workspace').hidden=true;$('#login').hidden=false;}
 
 // Jarvis — painel do master. Cada edição usa a origem do registro.
 let scopeArea='',hubPage='home',hubFilter={},hubData={},hubSerial=0,hubContact=null,hubProfile=null;
@@ -421,7 +421,7 @@ function form(label,fields,save,afterSave){modal(label,`<form id="editor"><div c
   }finally{delete editor.dataset.saving;submit.disabled=false}
  };
 }
-async function boot(){try{const s=await api('session');user=s.user;bases=s.bases;base=bases.construcompras?'construcompras':Object.keys(bases)[0]||'';$('#user-name').textContent=user.name;$('#today').textContent=new Date().toLocaleDateString('pt-BR',{day:'numeric',month:'long',year:'numeric'});$('#login').hidden=true;$('#workspace').hidden=false;scopeArea="";hubPage="home";hubFilter={};buildMenu();ensureDay();const route=new URLSearchParams(location.hash.slice(1));if(bases[route.get('base')]&&['companies','contacts'].includes(route.get('entity'))&&route.get('id')){base=route.get('base');view=route.get('entity');buildMenu();await detail(route.get('id'));}else{hReset(base);view='hub';await render();}}catch(e){showLogin();if(!e.message.includes('Entre para'))$('#login-status').textContent=e.message;}}
+async function boot(){try{const s=await api('session');user=s.user;ownerMenu=s.owner_menu===true;bases=s.bases;base=bases.construcompras?'construcompras':Object.keys(bases)[0]||'';$('#user-name').textContent=user.name;$('#today').textContent=new Date().toLocaleDateString('pt-BR',{day:'numeric',month:'long',year:'numeric'});$('#login').hidden=true;$('#workspace').hidden=false;scopeArea="";hubPage="home";hubFilter={};buildMenu();ensureDay();const route=new URLSearchParams(location.hash.slice(1));if(bases[route.get('base')]&&['companies','contacts'].includes(route.get('entity'))&&route.get('id')){base=route.get('base');view=route.get('entity');buildMenu();await detail(route.get('id'));}else{hReset(base);view='hub';await render();}}catch(e){showLogin();if(!e.message.includes('Entre para'))$('#login-status').textContent=e.message;}}
 const jPaths={
 clock:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2',
 wallet:'M3 7V5l14-3v5M3 7h18v14H3zM21 12h-6v4h6',
@@ -476,9 +476,37 @@ document.addEventListener('keydown',e=>{
  if(!(e.ctrlKey||e.metaKey)||e.key.toLowerCase()!=='k'||!user||!master()||$('#workspace').hidden||$('#modal').open||$('#history-modal').open)return;
  e.preventDefault();goDesk('search')
 });
+let ownerMenu=false,ownerTimer
+function ownerButtons(){
+ if(!ownerMenu||!master())return ''
+ const tools=view==='hub'&&hubPage==='desk'&&deskArgs?.tab==='tools'
+ return [['admin','Admin','M12 2 3 6v6c0 5 5 8 9 10 4-2 9-5 9-10V6ZM8 12l3 3 5-6'],['group','Grupo Terrasan','M3 21h18M5 21V4h10v17m0-12h5v12M8 8h4m-4 4h4m-4 4h4'],['tools','Ferramentas','M14 6a6 6 0 0 0-7 7l-5 5 4 4 5-5a6 6 0 0 0 7-7l-4 4-4-4Z']].map(([id,name,path])=>'<button '+(id==='tools'?'data-desk="tools"':'data-view="owner_'+id+'"')+' class="owner-link'+((id==='tools'?tools:view==='owner_'+id)?' active':'')+'"><svg class="ji" aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg>'+name+'</button>').join('')
+}
+async function ownerPanel(request){
+ if(!ownerMenu||!master())throw Error('Acesso restrito ao titular.')
+ const panel=view==='owner_admin'?'admin':'group'
+ const {url}=await api('owner_panel',{panel})
+ if(request!==renderSequence)return
+ const host=$('#content'),label=panel==='admin'?'Admin':'Grupo Terrasan'
+ host.innerHTML='<section id="owner-panel"><div class="owner-bar"><strong>'+label+'</strong><a target="_blank" rel="noopener noreferrer">Abrir em nova aba ↗</a></div></section>'
+ const wrap=host.firstElementChild,frame=document.createElement('iframe')
+ wrap.querySelector('a').href=url
+ frame.title=label;frame.referrerPolicy='no-referrer'
+ if(panel==='admin')frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox')
+ frame.src=url;wrap.append(frame)
+ window.scrollTo(0,0)
+ clearInterval(ownerTimer)
+ ownerTimer=setInterval(async()=>{
+  if(!frame.isConnected){clearInterval(ownerTimer);return}
+  try{
+   const s=await api('session')
+   if(frame.isConnected&&(!s.owner_menu||s.user.id!==user.id))showLogin()
+  }catch{if(frame.isConnected){frame.remove();clearInterval(ownerTimer);wrap.textContent='Sessão não confirmada. Abra o painel novamente.'}}
+ },60000)
+}
 function buildMenu(){
  const items=['companies','contacts','products','proposals','market','tasks','productivity','tickets','support','reports','registry','users','groups','settings'];
- $('#menu').innerHTML=(master()?'<button data-desk="search" title="Ctrl ou Command + K">'+jIcon('search')+'Busca geral</button><button data-desk="studio" '+(view==='hub'&&hubPage==='desk'?'class="active"':'')+'>'+jIcon('assistant')+'Central Jarvis</button>':'')+items.filter(k=>k!=='users'||master()).map(k=>{
+ $('#menu').innerHTML=(master()?'<button data-desk="search" title="Ctrl ou Command + K">'+jIcon('search')+'Busca geral</button><button data-desk="studio" '+(view==='hub'&&hubPage==='desk'&&deskArgs?.tab!=='tools'?'class="active"':'')+'>'+jIcon('assistant')+'Central Jarvis</button>':'')+ownerButtons()+items.filter(k=>k!=='users'||master()).map(k=>{
  const channels=k==='support'&&supportChannelOptions(base).length?supportChannelOptions(base):[''];
  return channels.map(c=>{const active=view===k&&(!c||c===(recordFilters.canal||channels[0]));
  return '<button data-view="'+k+'" data-channel="'+c+'" '+(active?'class="active" aria-current="page"':'')+'>'+jIcon(k)+names[k]+(c?' '+c:'')+'</button>'}).join('')
@@ -486,6 +514,7 @@ function buildMenu(){
  hHeader();
 }
 async function render(){deskInstance?.close();entityRoute();const request=++renderSequence;buildMenu();$('#content').innerHTML=title(names[view])+'<div class="body-pad" role="status">Carregando…</div>';try{
+ if(view==='owner_admin'||view==='owner_group')return await ownerPanel(request);
  if(view==='hub')return await hRender(request);
  if(view==='registry'){
  $('#content').innerHTML=title('Cadastro')+'<div class="toolbar">'+['companies','contacts','products','notes','pipeline','opportunities','competitors','dashboard'].map(k=>'<button data-view="'+k+'">'+names[k]+'</button>').join('')+'</div>';return;}
