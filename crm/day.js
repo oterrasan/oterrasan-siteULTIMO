@@ -61,8 +61,8 @@ window.jarvisDay=ctx=>{
    const plot='<div class="jx-bars">'+metrics.map((v,i)=>'<button data-jx="bar:'+i+'" aria-label="A partir de '+dates[i]+' · '+money(v)+'" title="'+money(v)+'"><i style="height:'+Math.max(2,v/max*85)+'%"></i><small>'+dates[i]+'</small></button>').join('')+'</div>'
    const bars=(arr)=>arr.map(([text,n,key])=>'<button class="jx-track" data-jx="'+E(key)+'"><span>'+E(text)+'</span><b>'+fmt(n)+'</b><i style="width:'+Math.min(100,n/Math.max(1,...arr.map(r=>r[1]))*100)+'%"></i></button>').join('')
    const segment=d.sectors.map((r,i)=>[r.sector,Number(r.n),'sector:'+i])
-   const steps=['opportunities','proposals'].map(k=>[k==='proposals'?'Propostas':'Oportunidades',count(k),k])
-   set('chart',title('Desempenho','<div>'+tabs+'</div>')+'<div class="jx-chartgrid"><div><small>Faturamento lançado</small><h2>'+money(total)+'</h2>'+plot+(goal?'<progress value="'+Math.min(total,goal)+'" max="'+goal+'"></progress> '+fmt(total/goal*100,1)+'% de '+money(goal):button('settings','Definir meta'))+'</div><div><b>Funil · atualizações</b>'+bars([...steps,['Contratadas',won,'performance'],['Relatos',count('notes'),'historyList'],['Tarefas',count('tasks'),'agendaList']])+'<small>Conversão · '+(finished?fmt(won/finished*100,1)+'% das decisões':'sem decisões')+'</small></div><div><b>Carteira · setores</b>'+(bars(segment)||empty('Sem setores preenchidos.'))+'</div></div><small>Faturas pela data de faturamento. Atividades pela última alteração. Conversão sobre propostas ganhas e perdidas. Setores de todos os períodos.</small>'+more('performance','Relatórios'))
+   const steps=['opportunities','proposals'].map(k=>[k==='proposals'?'Propostas':'Oportunidades',count(k),'period:'+k])
+   set('chart',title('Desempenho','<div>'+tabs+'</div>')+'<div class="jx-chartgrid"><div><small>Faturamento lançado</small><h2>'+money(total)+'</h2>'+plot+(goal?'<progress value="'+Math.min(total,goal)+'" max="'+goal+'"></progress> '+fmt(total/goal*100,1)+'% de '+money(goal):button('settings','Definir meta'))+'</div><div><b>Funil · atualizações</b>'+bars([...steps,['Contratadas',won,'period:won'],['Relatos',count('notes'),'period:notes'],['Tarefas',count('tasks'),'period:tasks']])+'<small>Conversão · '+(finished?fmt(won/finished*100,1)+'% das decisões':'sem decisões')+'</small></div><div><b>Carteira · setores</b>'+(bars(segment)||empty('Sem setores preenchidos.'))+'</div></div><small>Faturas pela data de faturamento. Atividades pela última alteração. Conversão sobre propostas ganhas e perdidas. Setores de todos os períodos.</small>'+more('performance','Relatórios'))
    set('history',title('Últimos relatos')+rows(d.recent,'updated_at')+title('Propostas · próximos 7 dias')+rows(d.due,'due_date'))
    rank();briefing()
   }catch{if(id===seq&&active()){set('chart',button('retry','Recarregar indicadores'));set('history',empty('Histórico indisponível agora.'))}}
@@ -147,6 +147,14 @@ window.jarvisDay=ctx=>{
   if(k==='historyList'||k==='deadlines')return jump('history')
   if(k==='relevant'){relatedOnly=!relatedOnly;document.querySelector('[data-jx="relevant"]').setAttribute('aria-pressed',relatedOnly);return draw()}
   if(k==='toNews'||k==='related'){close();if(get('feed')){relatedOnly=k==='related';document.querySelector('[data-jx="relevant"]').setAttribute('aria-pressed',relatedOnly);draw()}return jump('news')}
+  if(k==='period'){
+   const records=insights.activity.filter(r=>v==='won'?r.kind==='proposals'&&r.status==='Contratado':r.kind===v).sort((a,b)=>b.day.localeCompare(a.day))
+   const totals=new Map()
+   for(const r of records)totals.set(r.status,(totals.get(r.status)||0)+Number(r.n))
+   const title={won:'Contratadas',notes:'Relatos',opportunities:'Oportunidades',proposals:'Propostas',tasks:'Tarefas'}[v]
+   return layer(title+' · '+days+' dias','<p>Última alteração entre '+E(insights.start)+' e '+E(insights.today)+'</p>'+([...totals].map(([s,n])=>'<div class="jx-row">'+E(s||'Sem situação')+'<b>'+fmt(n)+'</b></div>').join('')||empty('Sem alterações no período.'))+button('all:'+v,'Consultar fora do período'))
+  }
+  if(k==='all'){close();if(v==='notes')return jump('history');return go(v==='tasks'?'agenda':v==='won'?'performance':'sales',v==='tasks'?{period:'any'}:v==='won'?{}:{group:v})}
   if(k==='performance')return go(k)
   if(k==='bar'){
    const i=Number(v),n=Math.min(days,10),start=Date.parse(insights.start),day=j=>new Date(start+j*86400000).toISOString().slice(0,10)
