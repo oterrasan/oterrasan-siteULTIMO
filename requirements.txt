@@ -1,2 +1,3 @@
 PyMySQL==1.2.4
 cryptography>=46.0.5,<50
+PyJWT==2.15.1

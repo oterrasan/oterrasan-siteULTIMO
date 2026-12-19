@@ -460,7 +460,8 @@ class handler(BaseHTTPRequestHandler):
   if op=='status':
    c.execute("SELECT id,title,body FROM records WHERE base='jarvis_connect' AND kind='permission' AND created_by=%s AND status='active' ORDER BY updated_at DESC",(uid,))
    keys=[dict(id=r['id'],label=r['title'],expires=json.loads(r['body'])['expires'],scope=json.loads(r['body'])['scope']) for r in c.fetchall()]
-   return self.send(200,dict(items=keys,automatic=len(os.getenv('CRON_SECRET',''))>=24))
+   c.execute("SELECT updated_at FROM records WHERE base='jarvis_connect' AND kind='heartbeat' AND created_by=%s AND updated_at>DATE_SUB(UTC_TIMESTAMP(),INTERVAL 26 HOUR) LIMIT 1",(uid,))
+   return self.send(200,dict(items=keys,automatic=bool(c.fetchone())))
   if op=='issue':
    label=clean(body.get('label'),80);scope=clean(body.get('scope'),16)
    require(label and scope in ('inbound','agenda','totals'),400,'Informe nome e finalidade.')
@@ -558,9 +559,26 @@ class handler(BaseHTTPRequestHandler):
   return {'created':total,'existing':skipped,'more':False}
  def daily(self,db,c):
   secret=os.getenv('CRON_SECRET','')
-  require(self.command=='GET' and len(secret)>=24 and hmac.compare_digest(self.headers.get('Authorization',''),'Bearer '+secret),403,'Agendamento indisponível.')
+  auth=self.headers.get('Authorization','')
+  require(self.command=='GET' and auth.startswith('Bearer ') and len(auth)<12000,403,'Agendamento indisponível.')
+  if not (len(secret)>=24 and hmac.compare_digest(auth,'Bearer '+secret)):
+   try:
+    import jwt
+    raw=auth[7:]
+    issuer='https://token.actions.githubusercontent.com'
+    jwks=jwt.PyJWKClient(issuer+'/.well-known/jwks',timeout=5)
+    key=jwks.get_signing_key_from_jwt(raw)
+    claims=jwt.decode(raw,key.key,algorithms=['RS256'],audience='https://www.grupoterrasan.com.br/api/crm?action=daily',issuer=issuer,options={'require':['exp','iat','nbf','sub']})
+    trusted=claims.get('repository_id')=='1081597828' and claims.get('repository_owner_id')=='238315320' and claims.get('workflow_ref')=='oterrasan/oterrasan-siteULTIMO/.github/workflows/jarvis-regras.yml@refs/heads/main' and claims.get('ref')=='refs/heads/main' and claims.get('event_name') in ('schedule','workflow_dispatch','push')
+   except Exception:trusted=False
+   require(trusted,403,'Agendamento indisponível.')
   c.execute("SELECT DISTINCT u.id,u.role,u.login FROM users u JOIN records r ON r.created_by=u.id WHERE u.active=TRUE AND u.role='admin' AND r.base='jarvis_desk' AND r.kind='desk_item' AND r.status='active'")
-  return self.send(200,{'created':sum(self.run_rules(db,c,user)['created'] for user in c.fetchall() if is_current_master(user))})
+  for user in c.fetchall():
+   if not is_current_master(user):continue
+   self.run_rules(db,c,user)
+   ident=str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis/reminder/health/'+str(user['id'])))
+   c.execute("INSERT INTO records(id,base,kind,title,status,body,created_by) VALUES(%s,'jarvis_connect','heartbeat','Agenda','active','{}',%s) ON DUPLICATE KEY UPDATE updated_at=UTC_TIMESTAMP()",(ident,user['id']))
+  return self.send(200,{'ok':True})
  def customer_page(self,db,c,body,user=None):
   import re
   require(self.command=='POST',405,'Use POST.')
