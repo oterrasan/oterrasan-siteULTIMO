@@ -73,4 +73,117 @@ q('[type=file]').onchange=async e=>{
  msg.textContent='Nota aberta.'
  }catch{msg.textContent='Confira a senha e o arquivo.'}
 }
+
+// Cofre de visitas: somente as informações necessárias para o atendimento.
+if(location.protocol!=='file:'){
+ const prefix='jarvis.field.2.',packageId=prefix+'visits'
+ const section=document.createElement('section')
+ section.innerHTML='<h2>Visitas offline</h2><p>Use a senha acima para guardar no dispositivo até 100 compromissos em aberto, com contato e próxima ação. A lista ficará protegida no navegador. Use um dispositivo de confiança.</p><button id="take">Preparar visitas no dispositivo</button><button id="unlock">Abrir visitas salvas</button><div id="shelf" hidden><select aria-label="Escolher compromisso" id="currentVisit"></select><p id="hint"></p><button id="enqueue">Guardar a nota acima para esta visita</button><label><input type="checkbox" style="width:auto;display:inline" id="auto"> Sincronizar as notas ao reconectar com esta aba aberta</label><button id="push">Sincronizar fila com a Biblioteca</button><button id="lock">Bloquear visitas</button></div><output id="pending"></output><p id="feedback" role="status"></p>'
+ document.body.append(section)
+ let pack=null,busy=false,sessionKey,owner,lockTimer
+ const feedback=m=>q('#feedback').textContent=m
+ const ids=()=>Object.keys(localStorage).filter(k=>k.startsWith(prefix+'note.'))
+ function lock(){
+  clearTimeout(lockTimer);pack=null;sessionKey=null;owner=null
+  q('#shelf').hidden=true;q('#currentVisit').replaceChildren();q('#hint').textContent='';q('#auto').checked=false
+  q('input[type=password]').value='';q('#pending').textContent=''
+  feedback('Visitas bloqueadas. O texto do caderno permanece acima até você limpar ou fechar a página.')
+ }
+ function delayLock(){clearTimeout(lockTimer);lockTimer=setTimeout(()=>{if(!busy)lock();else delayLock()},600000)}
+ async function request(action,body){
+  const resp=await fetch('/api/crm?action='+action,{method:body?'POST':'GET',cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined})
+  if(resp.status===401)throw Error('Abra o Jarvis e entre na sua conta para continuar.')
+  const d=await resp.json()
+  if(!resp.ok)throw Error(d.error||'Erro na sincronização.')
+  return d
+ }
+ function task(fn){
+  return async()=>{
+   if(busy)return
+   busy=true;section.querySelectorAll('button').forEach(b=>b.disabled=true)
+   try{await fn()}catch(e){feedback(e.name==='OperationError'?'Senha incorreta ou dados inválidos.':e.message+' A fila local foi preservada.')}
+   finally{busy=false;section.querySelectorAll('button').forEach(b=>b.disabled=false);if(pack){delayLock();q('#pending').textContent=ids().length+' nota(s) aguardando sincronização.'}}
+  }
+ }
+ async function write(name,obj,k,salt=[]){
+  const iv=crypto.getRandomValues(new Uint8Array(12)),bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(name)},k,enc.encode(JSON.stringify(obj)))
+  const text=Array.from(new Uint8Array(bytes),x=>String.fromCharCode(x)).join('')
+  localStorage.setItem(name,JSON.stringify({iv:[...iv],salt:[...salt],body:btoa(text)}))
+ }
+ async function read(name,k){
+  const rec=JSON.parse(localStorage.getItem(name))
+  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(rec.iv),additionalData:enc.encode(name)},k,Uint8Array.from(atob(rec.body),x=>x.charCodeAt(0)))
+  return JSON.parse(new TextDecoder().decode(plain))
+ }
+ const selected=()=>pack.rows[q('#currentVisit').selectedIndex]
+ q('#currentVisit').onchange=()=>{const row=selected();q('#hint').textContent=[row?.contact,row?.action].filter(Boolean).join(' · ');delayLock()}
+ function display(obj,k){
+  pack=obj;owner=pack.owner;sessionKey=k
+  q('#shelf').hidden=false;q('#currentVisit').replaceChildren(...pack.rows.map(v=>new Option(v.due+' · '+v.title,v.id)))
+  q('#currentVisit').onchange()
+  feedback('Visitas disponíveis. Bloqueio automático após 10 minutos sem uso.')
+ }
+ q('#take').onclick=task(async()=>{
+  if(ids().length)throw Error('Sincronize as notas antes de atualizar a lista.')
+  if(localStorage.getItem(packageId)&&!confirm('Substituir a lista local de visitas?'))return
+  const salt=crypto.getRandomValues(new Uint8Array(16)),k=await key(salt)
+  const s=await request('session'),base=encodeURIComponent(Object.keys(s.bases)[0])
+  const rows=[];let after=''
+  do{
+   const p=await request('desk&ops=2&base='+base+'&after='+encodeURIComponent(after))
+   for(const {id,data:d} of p.items){
+    if(!d.closed&&d.due&&['visit','contract','policy','deal','obra'].includes(d.category))
+     rows.push({id,title:d.title,due:d.due,contact:d.contact,action:d.action,company:d.company})
+   }
+   after=p.next
+  }while(after)
+  if(!rows.length)throw Error('Não há operações em aberto com prazo.')
+  const obj={owner:s.user.id,rows:rows.sort((a,b)=>a.due.localeCompare(b.due)).slice(0,100)}
+  if(ids().length)throw Error('Há notas pendentes em outra aba.')
+  if(!navigator.locks)throw Error('Navegador sem bloqueio entre abas.')
+  await navigator.locks.request(prefix,async()=>{
+   if(ids().length)throw Error('Sincronize as notas primeiro.')
+   await write(packageId,obj,k,salt);display(obj,k)
+  })
+ })
+ q('#unlock').onclick=task(async()=>{
+  const rec=JSON.parse(localStorage.getItem(packageId))
+  if(!rec)throw Error('Prepare as visitas quando estiver online.')
+  const k=await key(new Uint8Array(rec.salt))
+  display(await read(packageId,k),k)
+ })
+ async function sync(){
+  if(!pack)return
+  const s=await request('session')
+  if(s.user.id!==owner)throw Error('Conta diferente da usada para baixar a lista.')
+  const base=encodeURIComponent(Object.keys(s.bases)[0])
+  for(const id of ids()){
+   const note=await read(id,sessionKey)
+   if(note.owner!==s.user.id)throw Error('Nota de outra conta.')
+   const current=(await request('desk&base='+base+'&id='+encodeURIComponent(note.id))).items[0]
+   if(!current)await request('desk&base='+base,{id:note.id,data:note.data,fieldOwner:owner})
+   else if(current.data.source!=='visit-offline'||current.data.text!==note.data.text)throw Error('Conflito na Biblioteca. Confira a nota antes de continuar.')
+   localStorage.removeItem(id)
+  }
+  feedback('Fila sincronizada com a Biblioteca.')
+ }
+ q('#enqueue').onclick=task(async()=>{
+  const v=selected(),text=t.value.trim()
+  if(!v||!text||enc.encode(text).length>32000)throw Error('Selecione a visita e preencha uma nota até 32 KB.')
+  if(!navigator.locks)throw Error('Use um navegador com suporte ao bloqueio entre abas.')
+  const id=crypto.randomUUID()
+  await navigator.locks.request(prefix,async()=>{
+   const snapshot=await read(packageId,sessionKey)
+   if(snapshot.owner!==owner)throw Error('Reabra as visitas.')
+   await write(prefix+'note.'+id,{id,owner,data:{type:'note',title:('Visita · '+v.title).slice(0,150),company:v.company,source:'visit-offline',operationId:v.id,text,createdAt:new Date().toISOString()}},sessionKey)
+  })
+  if(t.value.trim()===text)t.value=''
+  feedback('Nota protegida no dispositivo. Não limpe os dados do navegador até sincronizar.')
+  if(q('#auto').checked&&navigator.onLine)await sync()
+ })
+ q('#push').onclick=task(sync)
+ q('#lock').onclick=lock
+ window.addEventListener('online',()=>{if(pack&&q('#auto').checked)q('#push').click()})
+ window.addEventListener('pagehide',lock)
+}
 </script></html>

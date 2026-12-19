@@ -440,7 +440,7 @@ function jBadge(a,both){const supplier=hName(a)==='Fornecedores';return '<span c
 let deskInstance=null,deskModule=null,deskArgs=null;
 async function getDesk(){
  if(!deskInstance){
-  const m=await (deskModule??=import('/crm/desk.js?v=1812-8'));
+  const m=await (deskModule??=import('/crm/desk.js?v=1812-9'));
   deskInstance??=m.createDesk({api,esc,money,num,day:hDay,localDay,notice,access:()=>({id:user.id,name:user.name,scope:scopeArea}),open:async(a,k,id)=>{
    if(!bases[a]||!['companies','contacts','notes','proposals','tasks'].includes(k))throw Error('Origem indisponível.');
    if(['companies','contacts'].includes(k)){deskInstance.close();hReset(a);view=k;buildMenu();return detail(id)}

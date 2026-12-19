@@ -238,7 +238,7 @@ class handler(BaseHTTPRequestHandler):
     origins=set(os.environ.get('CRM_ALLOWED_ORIGINS','https://www.grupoterrasan.com.br,https://grupoterrasan.com.br').split(','))
     require(self.headers.get('Origin') in origins or (action=='inbound' and not self.headers.get('Origin') and self.headers.get('Authorization','').startswith('Bearer ')),403,'Origem não autorizada.')
     require(self.headers.get('Content-Type','').split(';')[0]=='application/json',415,'Envie JSON.')
-    length=int(self.headers.get('Content-Length','0'));require(0<length<=(1600000 if action in ('documents','records') else 65536),413,'Requisição muito grande.')
+    length=int(self.headers.get('Content-Length','0'));require(0<length<=(1600000 if action in ('documents','records','customer_page') else 65536),413,'Requisição muito grande.')
     body=json.loads(self.rfile.read(length));require(isinstance(body,dict),400,'Requisição inválida.')
    db=connect()
    with db.cursor() as c:
@@ -392,6 +392,7 @@ class handler(BaseHTTPRequestHandler):
       return self.send(200,{'items':result[:500],'more':len(result)>500})
      ident=clean(body.get('id') or str(uuid.uuid4()),36)
      require(len(ident)==36 and isinstance(body.get('data'),dict),400,'Item inválido.')
+     if body.get('fieldOwner') is not None:require(str(body.get('fieldOwner'))==uid,403,'Confira a conta usada na coleta.')
      payload=body['data'];title=clean(payload.get('title'),160)
      require(title and payload.get('type') in ('studio','model','note','favorite','query','field','reminder','plan'),400,'Informe o título e o tipo.')
      version=str(uuid.uuid4())
@@ -596,15 +597,17 @@ class handler(BaseHTTPRequestHandler):
     return self.send(200,{'items':pages[:200],'more':len(pages)>200})
    if op=='new':
     mode=clean(body.get('mode'),20);title=clean(body.get('title'),120);message=clean(body.get('message'),8000)
-    require(mode in ('offer','form') and title and message,400,'Informe título e conteúdo.')
-    key=secrets.token_urlsafe(32);code=secrets.token_hex(6) if mode=='offer' else ''
+    require(mode in ('offer','form','signed') and title and message,400,'Informe título e conteúdo.')
+    key=secrets.token_urlsafe(32);code=secrets.token_hex(6) if mode!='form' else ''
     ident=str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis/v1/'+key))
-    doc=dict(codehash=hashlib.sha256(code.encode()).hexdigest(),title=title,message=message,mode=mode,expires=now+30*86400,views=0,answers=[],digest=hashlib.sha256(message.encode()).hexdigest(),brand=clean(body.get('brand',''),80))
+    theme=clean(body.get('theme','#126957'),7)
+    require(re.fullmatch(r'#[0-9a-fA-F]{6}',theme),400,'Cor inválida.')
+    doc=dict(theme=theme,button=clean(body.get('button',''),55),codehash=hashlib.sha256(code.encode()).hexdigest(),title=title,message=message,mode=mode,expires=now+30*86400,views=0,answers=[],digest=hashlib.sha256(message.encode()).hexdigest(),brand=clean(body.get('brand',''),80))
     db.begin()
     c.execute("INSERT INTO records(id,base,kind,title,status,body,created_by) VALUES(%s,'jarvis_portal','customer_page',%s,'active',%s,%s)",(ident,title,json.dumps(doc,ensure_ascii=False),uid))
     self.audit(c,user,'page_new',ident);db.commit()
     return self.send(200,dict(key=key,id=ident,code=code))
-   require(op=='revoke',400,'Operação inválida.')
+   require(op in ('revoke','retrieve','review'),400,'Operação inválida.')
    ident=clean(body.get('id'),36)
   else:
    key=clean(body.get('key'),64)
@@ -616,29 +619,46 @@ class handler(BaseHTTPRequestHandler):
   require(row and (not user or str(row['created_by'])==str(uid)),404,'Página indisponível.')
   doc=json.loads(row['body'])
   if user:
-   doc['revoked']=True
-   self.audit(c,user,'page_revoke',ident)
+   if op in ('retrieve','review'):
+    require(doc.get('mode')=='signed' and doc.get('answers'),404,'Nenhum arquivo recebido.')
+    a=doc['answers'][0]
+    if op=='retrieve':
+     c.execute("SELECT content FROM crm_files WHERE base='jarvis_portal' AND kind='proposals' AND parent_id=%s AND id=%s AND created_by=%s",(ident,a['file'],uid))
+     f=c.fetchone();require(f,404,'Anexo não encontrado.')
+     self.audit(c,user,'review_download',ident);db.commit()
+     return self.send(200,{'content':base64.b64encode(f['content']).decode()})
+    require(body.get('confirmed') is True and body.get('file')==a['file'] and not a.get('reviewed'),409,'Confira o arquivo antes de confirmar.')
+    a.update(reviewed=now,reviewer=str(uid))
+    self.audit(c,user,'manual_check',ident)
+   else:
+    doc['revoked']=True
+    self.audit(c,user,'page_revoke',ident)
   else:
    require(not doc.get('revoked') and doc['expires']>now,410,'Link expirado ou desativado.')
-   if doc['mode']=='offer':
+   if doc['mode'] in ('offer','signed'):
     code=clean(body.get('code',''),32).lower()
     require(hmac.compare_digest(doc['codehash'],hashlib.sha256(code.encode()).hexdigest()),403,'Informe o código da proposta.')
    if op=='view':
     doc.update(views=doc['views']+1,last=now)
    else:
-    offer=doc['mode']=='offer'
+    offer=doc['mode'] in ('offer','signed')
     require(len(doc['answers'])<(1 if offer else 40),409,'Respostas encerradas.')
     name=clean(body.get('name'),90);email=clean(body.get('email'),140)
     require(name and re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+',email) and body.get('agree') is True,400,'Confira nome, e-mail e confirmação.')
     require(body.get('digest')==doc['digest'],409,'Reabra o conteúdo.')
     answer=dict(name=name,email=email,note=clean(body.get('note',''),350),at=now)
-    if offer:answer.update(accepted=True,digest=doc['digest'])
+    if doc['mode']=='signed':
+     attachment=body.get('pdf','')
+     require(isinstance(attachment,str) and 10<len(attachment)<=1398104,413,'Selecione o PDF de até 1 MB.')
+     fid=self.store_document(c,{'id':row['created_by']},'jarvis_portal','proposals',ident,{'filename':'documento-recebido.pdf','content':attachment})
+     answer.update(file=fid,digest=doc['digest'])
+    elif offer:answer.update(accepted=True,digest=doc['digest'])
     if answer['email'].casefold() not in [x['email'].casefold() for x in doc['answers']]:doc['answers'].append(answer)
   raw=json.dumps(doc,ensure_ascii=False)
   require(len(raw.encode())<56000,409,'Página sem espaço para respostas.')
   c.execute("UPDATE records SET body=%s,updated_at=UTC_TIMESTAMP() WHERE id=%s AND base='jarvis_portal' AND kind='customer_page'",(raw,ident))
   db.commit()
-  return self.send(200,{k:doc[k] for k in ('title','message','mode','brand','digest')} if op=='view' else {'ok':True})
+  return self.send(200,{k:doc.get(k) for k in ('title','message','mode','brand','digest','theme','button')} if op=='view' else {'ok':True})
  def scheduled(self,db,c,user,body):
   require(self.command=='POST' and is_current_master(user),403,'Acesso restrito.')
   uid=user['id'];op=clean(body.get('op'),24)

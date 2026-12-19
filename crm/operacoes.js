@@ -147,18 +147,30 @@ export async function operations(ctx,extra={}){
  }
  async function pages(){
   const r=await api('pages',{}, {op:'list'});if(!alive())return
-  view('<p>Links válidos por 30 dias. Campanhas são abertas a quem tem o link. Propostas exigem também um código separado. Não inclua documentos pessoais ou informações sigilosas. O aceite registra uma declaração sem verificar identidade.</p>'+grid(select('mode','Finalidade',['Proposta com aceite simples','Página de campanha com formulário'])+field('headline','Título',extra.title))+area('message','Conteúdo que o visitante verá',extra.message,7)+btn('preview','Prévia')+btn('generate','Gerar link',true)+'<div id="previewOut"></div><div id="links"></div>')
-  const list=()=>{$('#links').innerHTML='<h3>Links e respostas'+(r.more?' · 200 mais recentes':'')+'</h3>'+r.items.map((p,i)=>'<details><summary>'+E(p.title)+' · '+(p.revoked?'Revogado':p.expires*1000<Date.now()?'Expirado':p.views+' aberturas')+' · '+p.answers.length+' respostas</summary><p>Válido até '+date(p.expires)+(p.last?' · Última abertura '+date(p.last):'')+'</p><pre>'+E(p.message)+'</pre>'+p.answers.map((a,j)=>'<p>'+E(a.name)+' · '+E(a.email)+' · '+date(a.at)+' · '+E(a.note)+(a.accepted?' · Aceite registrado':'')+'</p>'+btn('lead'+i+'x'+j,'Criar negociação')).join('')+(p.revoked?'':btn('off'+i,'Revogar link'))+'</details>').join('')
+  view('<p>Links válidos por 30 dias. Campanhas são abertas a quem tem o link. Propostas exigem também um código separado. Não inclua documentos pessoais ou informações sigilosas. O aceite registra uma declaração sem verificar identidade.</p>'+grid(select('mode','Finalidade',['Proposta com aceite simples','Página de campanha com formulário','Proposta com retorno de PDF assinado'])+field('ctaLabel','Botão da campanha','Solicitar contato')+field('headline','Título',extra.title))+area('message','Conteúdo que o visitante verá',extra.message,7)+btn('preview','Prévia')+btn('generate','Gerar link',true)+'<div id="previewOut"></div><div id="links"></div>')
+  const list=()=>{$('#links').innerHTML='<h3>Links e respostas'+(r.more?' · 200 mais recentes':'')+'</h3>'+r.items.map((p,i)=>'<details><summary>'+E(p.title)+' · '+(p.revoked?'Revogado':p.expires*1000<Date.now()?'Expirado':p.views+' aberturas')+' · '+p.answers.length+' respostas</summary><p>Válido até '+date(p.expires)+(p.last?' · Última abertura '+date(p.last):'')+'</p><pre>'+E(p.message)+'</pre>'+p.answers.map((a,j)=>'<p>'+E(a.name)+' · '+E(a.email)+' · '+date(a.at)+' · '+E(a.note)+(a.accepted?' · Aceite registrado':'')+'</p>'+(a.file?btn('file'+i,'Baixar PDF recebido')+' <a href="https://validar.iti.gov.br/" target="_blank" rel="noopener noreferrer">Validar no ITI</a> '+(a.reviewed?'Conferido manualmente em '+date(a.reviewed):btn('checkDoc'+i,'Registrar conferência manual')):'')+btn('lead'+i+'x'+j,'Criar negociação')).join('')+(p.revoked?'':btn('off'+i,'Revogar link'))+'</details>').join('')
    r.items.forEach((p,i)=>{
+    if(p.answers[0]?.file){
+     bind('file'+i,async()=>{
+      const result=await api('pages',{}, {op:'retrieve',id:p.id})
+      const bytes=Uint8Array.from(atob(result.content),c=>c.charCodeAt(0))
+      saveFile('recebido-'+p.id+'.pdf',bytes,'application/pdf')
+     })
+     bind('checkDoc'+i,async()=>{
+      if(!confirm('Confirma que conferiu a validade da assinatura, a identidade do signatário e o conteúdo da proposta? A conferência é sua e ficará registrada.'))return
+      await api('pages',{}, {op:'review',id:p.id,file:p.answers[0].file,confirmed:true})
+      if(alive())go('pages')
+     })
+    }
     bind('off'+i,async()=>{if(!confirm('Desativar este link?'))return;await api('pages',{}, {op:'revoke',id:p.id});if(alive()){p.revoked=true;list()}})
     p.answers.forEach((a,j)=>bind('lead'+i+'x'+j,()=>go('deal',{create:true,name:p.title,contact:a.name+' · '+a.email,notes:a.note})))
    })}
   list()
   bind('preview',()=>{$('#previewOut').innerHTML='<h3>'+E(val('headline'))+'</h3><pre>'+E(val('message'))+'</pre>'})
   bind('generate',async()=>{
-   const mode=$('#mode').selectedIndex?'form':'offer',title=val('headline'),message=val('message')
+   const mode=['offer','form','signed'][$('#mode').selectedIndex],title=val('headline'),message=val('message')
    if(!title||!message)throw Error('Preencha título e conteúdo.')
-   const p=await api('pages',{}, {op:'new',title,message,mode,brand:settings.brand||''})
+   const p=await api('pages',{}, {op:'new',title,message,mode,theme:settings.color||'#126957',button:val('ctaLabel'),brand:settings.brand||''})
    if(!alive())return
    $('#previewOut').innerHTML=field('link','Copie agora. O link não será exibido novamente.',location.origin+'/crm/cliente.html#'+p.key)+btn('copyLink','Copiar link')+(p.code?field('pinOut','Código da proposta · envie separadamente',p.code):'')
    $('#link').readOnly=true;if(p.code)$('#pinOut').readOnly=true

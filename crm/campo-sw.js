@@ -1,10 +1,10 @@
-const page='/crm/campo.html',version='jarvis-field-1'
+const page='/crm/campo.html',version='jarvis-field-2'
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const cache=await caches.open(version)
  await cache.add(new Request(page,{cache:'reload',credentials:'omit'}))
  await self.skipWaiting()
 })()))
-self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()))
+self.addEventListener('activate',e=>e.waitUntil((async()=>{await caches.delete('jarvis-field-1');await self.clients.claim()})()))
 self.addEventListener('fetch',e=>{
  const u=new URL(e.request.url)
  if(e.request.mode!=='navigate'||u.origin!==location.origin||u.pathname!==page||e.request.method!=='GET')return
