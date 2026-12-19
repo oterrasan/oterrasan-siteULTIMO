@@ -64,3 +64,20 @@
 #workspace .jx-fab{position:fixed;bottom:27px;right:22px;z-index:22;border:1px solid #5bc7ac;border-radius:30px;padding:11px 19px;height:auto;background:#103c3b;color:white;box-shadow:0 6px 20px #08232435;font-size:14px}
 @media(max-width:1130px){.jx-chartgrid{grid-template-columns:1fr 1fr}.jx-chartgrid>div:first-child{grid-column:1/-1}.jx-feed{grid-template-columns:1fr}#jx .jx-tile{padding:12px}}
 @media(max-width:850px){.jx-tiles{grid-template-columns:1fr 1fr}.jx-sections,.jx-chartgrid{grid-template-columns:minmax(0,1fr)}#jx .start-hero{padding:18px}.jx-top>div:first-child{display:none}#jx .jx-bars button:nth-child(even) small{visibility:hidden}#jx .jx-tile span{font-size:12px}.jx-card{padding:12px}.jx-feed img{height:75px}}
+.jx-tape{display:flex;align-items:center;background:#102d38;color:#fff;border-radius:10px;margin-top:18px;padding:5px 8px;gap:8px}
+.jx-tape strong{white-space:nowrap;font:600 16px Georgia,serif;padding:0 8px}
+.jx-window{overflow:hidden;flex:1;min-width:0}
+.jx-run,.jx-strip{display:flex;width:max-content;align-items:center}
+.jx-run{animation:jx-slide 62s linear infinite}
+@keyframes jx-slide{to{transform:translateX(-50%)}}
+#jx .jx-strip a{color:#c9dce1;font-size:13px;text-decoration:none;white-space:nowrap;padding:6px 20px;border-left:1px solid #ffffff28}
+#jx .jx-strip a:hover{text-decoration:underline}
+.jx-strip b{color:white;font-variant-numeric:tabular-nums;margin:0 7px}
+.jx-strip .rise{color:#7deac0}.jx-strip .fall{color:#ffacaa}
+#jx .jx-tape button{background:#ffffff12;color:white;border-color:#ffffff32}
+.jx-window:hover .jx-run{animation-play-state:paused}
+.jx-tape.paused .jx-run,.jx-window:focus-within .jx-run{animation:none}
+.jx-tape.paused .jx-window,.jx-window:focus-within{overflow-x:auto;scrollbar-width:thin}
+.jx-tape.paused .jx-strip[inert],.jx-window:focus-within .jx-strip[inert]{display:none}
+@media(max-width:650px){.jx-tape{flex-wrap:wrap}.jx-window{order:3;flex-basis:100%}.jx-tape strong{margin-right:auto}}
+

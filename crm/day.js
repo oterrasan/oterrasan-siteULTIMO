@@ -19,7 +19,7 @@ window.jarvisDay=ctx=>{
  const button=(id,label)=>'<button type="button" data-jx="'+E(id)+'">'+label+'</button>'
  const close=()=>document.querySelector('#modal').close()
  const mount=document.querySelector('#workspace')
- let temp=null,relatedOnly=false,area,data,insights,articles=[],filter='',source='',topic='',limit=8,marked=false,days=pref.days||30,seq=0
+ let temp=null,relatedOnly=false,area,data,insights,articles=[],filter='',paused=matchMedia('(prefers-reduced-motion: reduce)').matches,topic='',limit=8,marked=false,days=pref.days||30,seq=0
  const layer=(title,body)=>modal(title,'<div class="jx-pop">'+body+'</div>')
  const strip='<div class="jx-top"><div><span>MINHA MESA</span> / Visão geral</div><div>'+button('toNews',icon('registry')+' Notícias')+button('alerts',icon('clock')+' Pendências <b id="jx-n"></b>')+button('settings',icon('settings')+' Personalizar')+'</div></div>'
  const boxes=()=>order().filter(k=>!hidden(k)).map(k=>'<section class="jx-card jx-'+k+'" id="jx-'+k+'"></section>').join('')
@@ -77,17 +77,18 @@ window.jarvisDay=ctx=>{
  let warning='',updated=''
  function draw(){
   if(!get('feed'))return
-  const list=articles.filter(a=>(!relatedOnly||a.rank>0)&&(!source||source===a.source)&&(!topic||a.topics.includes(topic))&&(!marked||pref.saved?.includes(a.url))&&fold(a.title+' '+a.summary+' '+a.category).includes(fold(filter)))
+  const list=articles.filter(a=>(!relatedOnly||a.rank>0)&&(!topic||a.topics.includes(topic))&&(!marked||pref.saved?.includes(a.url))&&fold(a.title+' '+a.summary+' '+a.category).includes(fold(filter)))
   set('feed','<small>'+E(warning)+' '+list.length+' matérias · consulta '+E(updated)+'</small><div class="jx-feed">'+list.slice(0,limit).map(a=>'<button data-jx="read:'+a.id+'">'+(a.image?'<img loading="lazy" referrerpolicy="no-referrer" alt="" src="'+E(a.image)+'">':'')+'<span><small>'+E(a.source)+' · '+date(a.date)+(a.rank?' · Para você':'')+'</small><b>'+E(a.title)+'</b></span></button>').join('')+'</div>'+(list.length>limit?button('more','Ver mais matérias'):'')+(!list.length?empty('Nenhuma matéria para esses filtros.'):''))
  }
+ const ovc=r=>/^https:\/\/www\.ovalorcapital\.com\.br\//.test(r.url)
  async function news(){
   if(!get('news'))return
-  if(!get('feed'))set('news',title('Notícias e informações',button('refresh','Atualizar ↻'))+'<div class="jx-filters"><input id="jx-find" type="search" placeholder="Buscar notícia" aria-label="Buscar notícia"><select id="jx-src" aria-label="Portal"><option value="">Ambos os portais</option><option>Valor Capital</option><option>Brasil ON</option></select><select id="jx-topic" aria-label="Tema"><option value="">Todos os temas</option>'+Object.keys(sectors).map(s=>'<option>'+s+'</option>').join('')+'</select>'+button('relevant','Para você')+button('saved','Salvas ☆')+'</div><div id="jx-feed">Consultando os portais…</div>')
+  if(!get('feed'))set('news',title('Notícias · O Valor Capital',button('refresh','Atualizar ↻'))+'<div class="jx-filters"><input id="jx-find" type="search" placeholder="Buscar notícia" aria-label="Buscar notícia"><select id="jx-topic" aria-label="Tema"><option value="">Todos os temas</option>'+Object.keys(sectors).map(s=>'<option>'+s+'</option>').join('')+'</select>'+button('relevant','Para você')+button('saved','Salvas ☆')+'</div><div id="jx-feed">Consultando O Valor Capital…</div>')
   try{
-   const d=await read('/api/jarvis-news')
+   const d=await read('/api/jarvis-news?portal=ovc')
    if(!active())return
    updated=date(d.updated);warning=d.missing.length?'Indisponível · '+d.missing.join(', '):''
-   const map=new Map(d.items.map(a=>[a.url,a]))
+   const map=new Map(d.items.filter(ovc).map(a=>[a.url,a]))
    for(const a of articles)if(pref.saved?.includes(a.url)&&!map.has(a.url))map.set(a.url,a)
    articles=[...map.values()].map(a=>({...a,id:encodeURIComponent(a.url),topics:match(a.category+' '+a.title+' '+a.summary)}))
    rank();briefing()
@@ -96,11 +97,22 @@ window.jarvisDay=ctx=>{
  async function market(){
   if(!get('market'))return
   set('market',empty('Buscando indicadores…'))
-  const [m,x]=await Promise.all(['/api/market','/api/jarvis-news?indicators=1'].map(u=>read(u).catch(()=>null)))
+  const [m,x]=await Promise.all(['/api/market','/api/jarvis-news?indicators=1&v=2'].map(u=>read(u).catch(()=>null)))
   if(!active())return
   const values=[['Dólar',m?.currencies?.usd],['Euro',m?.currencies?.eur],['Selic',m?.macro?.selic],['IPCA',m?.macro?.ipca],['Ibovespa',m?.indexes?.ibov],...['INCC','IGP-M','Bitcoin'].map(k=>[k,x?.items.find(r=>r.label===k)])]
   set('market',title('Indicadores',button('markets','Fontes e horários'))+'<div class="jx-quotes">'+values.map(([k,v],i)=>'<div><small>'+k+'</small><b>'+(Number.isFinite(v?.value)?([0,1,7].includes(i)?'R$ ':'')+fmt(v.value,i<2?4:2)+([2,3,5,6].includes(i)?'%':''):'—')+'</b></div>').join('')+'</div>')
   ctx.sources=values.map(([k,v],i)=>'<p>'+k+' · '+E(v?.source||'Indisponível')+(v?' · consulta '+date(i<5?m.updatedAt:x.updated):'')+'</p>').join('')
+  const extra=k=>x?.items.find(r=>r.label===k)
+  const links=[['Ibovespa','ibov',m?.indexes?.ibov],['S&P 500','sp500',m?.indexes?.sp500],['Nasdaq','nasdaq',m?.indexes?.nasdaq],['Dólar','dolar',m?.currencies?.usd,'R$ '],['Euro','euro',m?.currencies?.eur,'R$ '],['Bitcoin','bitcoin',extra('Bitcoin'),'R$ '],['Ouro futuro','ouro',extra('Ouro'),'US$ ']]
+  const site='https://www.ovalorcapital.com.br'
+  const link=(url,html)=>'<a target="_blank" rel="noopener noreferrer" href="'+site+url+'">'+html+'</a>'
+  const tax=m?.taxometer?.display
+  const items=links.filter(([, ,v])=>Number.isFinite(v?.value)).map(([k,slug,v,prefix])=>link('/dados/cotacoes/?ticker='+slug,E(k)+' <b>'+(prefix||'')+fmt(v.value,['dolar','euro'].includes(slug)?4:2)+'</b>'+(Number.isFinite(v.change)?'<span class="'+(v.change<0?'fall':'rise')+'">'+(v.change>0?'+':'')+fmt(v.change,2)+'%</span>':''))).join('')+link('/ferramentas/impostometro/','Impostômetro <b>'+E(tax||'Indisponível')+'</b>')
+  const group='<div class="jx-strip">'+items+'</div>'
+  get('market').insertAdjacentHTML('beforeend','<div class="jx-tape"><strong>O Valor Capital</strong><div class="jx-window"><div class="jx-run">'+group+group.replace('class="jx-strip"','class="jx-strip" aria-hidden="true" inert')+'</div></div>'+button('pause',paused?'Retomar':'Pausar')+'</div>')
+  const tape=get('market').querySelector('.jx-tape')
+  tape.classList.toggle('paused',paused)
+  ctx.sourcesExtra=links.filter(([k])=>['Nasdaq','S&P 500','Ouro futuro'].includes(k)).map(([k,,v])=>'<p>'+k+' · '+E(v?.source||'Indisponível')+(v?' · '+date(v.timestamp||m.updatedAt):'')+'</p>').join('')+'<p>Impostômetro · '+E(m?.taxometer?.source||'Indisponível')+(tax?' · consulta '+date(m.updatedAt):'')+' · valor da última consulta</p>'
  }
  let chosen
  function article(a){
@@ -143,7 +155,8 @@ window.jarvisDay=ctx=>{
   if(k==='days'||k==='retry'){if(v){days=Number(v);pref.days=days;save()}return charts()}
   if(k==='alerts')return layer('Pendências','<p>'+fmt(data.counts.late)+' em atraso · '+fmt(data.counts.today)+' para hoje</p>'+button('late','Atrasos')+button('agendaList','Hoje')+(data.reminders||[]).map(r=>'<p>'+E(r.title)+' · '+E(r.due)+'</p>').join('')+button('library','Lembretes na Biblioteca'))
   if(k==='library'){close();return desk('library')}
-  if(k==='markets')return layer('Indicadores · horário de Brasília',ctx.sources)
+  if(k==='pause'){paused=!paused;const bar=get('market').querySelector('.jx-tape');bar.classList.toggle('paused',paused);bar.querySelector('button').textContent=paused?'Retomar':'Pausar';return}
+  if(k==='markets')return layer('Indicadores · horário de Brasília',ctx.sources+ctx.sourcesExtra)
   if(k==='historyList'||k==='deadlines')return jump('history')
   if(k==='relevant'){relatedOnly=!relatedOnly;document.querySelector('[data-jx="relevant"]').setAttribute('aria-pressed',relatedOnly);return draw()}
   if(k==='toNews'||k==='related'){close();if(get('feed')){relatedOnly=k==='related';document.querySelector('[data-jx="relevant"]').setAttribute('aria-pressed',relatedOnly);draw()}return jump('news')}
@@ -197,19 +210,19 @@ window.jarvisDay=ctx=>{
  const active=()=>pulseRoot()===ctx.root&&ctx.root?.isConnected
  const ac=new AbortController(),on=(type,fn)=>document.addEventListener(type,fn,{signal:ac.signal})
  on('click',e=>{const b=e.target.closest('[data-jx]');if(b&&!mount.hidden){e.preventDefault();action(b.dataset.jx).catch(()=>notice('Não foi possível concluir a ação.'))}})
- on('input',e=>{const t=e.target;if(['jx-src','jx-topic','jx-find'].includes(t.id)){source=get('src').value;topic=get('topic').value;filter=get('find').value;limit=8;draw()}
+ on('input',e=>{const t=e.target;if(['jx-topic','jx-find'].includes(t.id)){topic=get('topic').value;filter=get('find').value;limit=8;draw()}
  if(t.dataset.toggle)pref.hidden=order().filter(k=>!document.querySelector('[data-toggle="'+k+'"]').checked)
  if(t.dataset.topic)pref.topics=Array.from(document.querySelectorAll('[data-topic]:checked'),n=>n.dataset.topic)})
  const fab=document.createElement('button');fab.className='jx-fab';fab.dataset.jx='assist';fab.innerHTML='✦ Jarvis';mount.append(fab)
  return {dispose(){ac.abort();fab.remove();clearInterval(ticker)},home(d){
-  area=ctx.scope();data=d;insights=null;articles=(pref.bookmarks||[]).filter(r=>/^https:\/\/www\.(ovalorcapital|obrasilon)\.com\.br\//.test(r.url))
+  area=ctx.scope();data=d;insights=null;articles=(pref.bookmarks||[]).filter(ovc)
   const host=document.querySelector('#hx-body'),plan=host.querySelector('.start-plan'),short=host.querySelector('.jd-short'),hero=host.querySelector('.start-hero')
   const root=document.createElement('div');root.id='jx';ctx.root=root
   root.innerHTML=strip+'<div id="jx-hero"></div>'+cards(d)+'<div id="jx-short"></div><div class="jx-sections">'+boxes()+'</div>'
   host.append(root);if(hero)get('hero').append(hero);if(short)get('short').append(short);if(plan&&get('agenda'))get('agenda').append(plan)
   host.replaceChildren(root)
   set('n',fmt(Number(d.counts.today)+Number(d.counts.late)+(d.reminders?.length||0)))
-  source=topic=filter='';marked=false;relatedOnly=false;limit=8
+  topic=filter='';marked=false;relatedOnly=false;limit=8
   briefing();charts();news();market()
   const keyJump=key+'.jump';try{const dest=sessionStorage.getItem(keyJump);if(dest){sessionStorage.removeItem(keyJump);get(dest)?.scrollIntoView()}}catch{}
   clearInterval(ticker);ticker=setInterval(()=>{if(!active())return clearInterval(ticker);if(!document.hidden){news();market()}},600000)
