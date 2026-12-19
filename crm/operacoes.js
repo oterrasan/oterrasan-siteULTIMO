@@ -258,11 +258,39 @@ export async function operations(ctx,extra={}){
   const stages=['Rascunho','Em revisão','Aprovado','Concluído','Arquivado']
   function editor(item){
    const d=item?.data||extra
-   view('<h3>Revisão editorial</h3>'+grid(field('subject','Assunto',d.subject)+select('channel','Canal',['Instagram','LinkedIn'])+field('when','Data e hora local previstas',d.when,'datetime-local'))+area('copyText','Texto para publicação',d.text,7)+field('imgUrl','Endereço público da imagem JPEG · Instagram',d.photo,'url')+'<p>O horário cria um lembrete no dia escolhido. Revise a conta e confirme o envio na tela de redes sociais.</p><div class="jd-bar">'+btn('saveDraft','Salvar rascunho')+btn('check','Pedir revisão')+(item&&d.state===1?btn('accept','Aprovar e agendar',true):'')+(d.state===2?btn('sendNow','Revisar na rede',true)+btn('finish','Marcar como concluído'):'')+(item?btn('archive','Arquivar'):'')+btn('previous','Voltar')+'</div><div id="trace"></div>')
+   view('<h3>Revisão editorial</h3>'+grid(field('subject','Assunto',d.subject)+select('channel','Canal',['Instagram','LinkedIn'])+field('when','Data e hora · Brasília',d.when,'datetime-local'))+area('copyText','Texto para publicação',d.text,7)+field('imgUrl','Endereço público da imagem JPEG · Instagram',d.photo,'url')+'<p>A aprovação cria um lembrete. O envio automático exige uma segunda confirmação específica para a conta.</p><div class="jd-bar">'+btn('saveDraft','Salvar rascunho')+btn('check','Pedir revisão')+(item&&d.state===1?btn('accept','Aprovar conteúdo',true):'')+(d.state===2?btn('sendNow','Revisar na rede',true)+btn('finish','Marcar como concluído'):'')+(item?btn('archive','Arquivar'):'')+btn('previous','Voltar')+'</div><div id="automation"></div><div id="trace"></div>')
    $('#channel').value=d.channel||'Instagram'
    $('#trace').innerHTML=(d.log||[]).map(l=>'<p>'+E(l)+'</p>').join('')
    const values=()=>({subject:val('subject'),channel:val('channel'),when:val('when'),photo:val('imgUrl'),text:val('copyText')})
    const unchanged=()=>Object.entries(values()).every(([k,v])=>d[k]===v)
+   if(item&&d.state===2){
+    const root=$('#automation'),ids=['saveDraft','check','sendNow','finish','archive']
+    const lock=v=>ids.forEach(k=>{if($('#'+k))$('#'+k).disabled=v})
+    const action=op=>api('scheduled',{}, {op,id:item.id})
+    const refresh=async()=>{
+     lock(true)
+     let r
+     try{r=await action('info')}catch{if(alive()&&root.isConnected)root.textContent='Não foi possível verificar a fila. Reabra para confirmar o estado.';return}
+     if(!alive()||!root.isConnected)return
+     const status={none:'Envio automático desligado.',cancelled:'Agendamento cancelado.',queued:'Na fila para '+(r.label||d.channel),sent:'Publicado pela automação.',check:'Confirme na rede antes de tentar novamente. Sem repetição automática.',processing:'Envio iniciado. Confira a rede antes de qualquer nova ação.'}
+     const free=['none','cancelled'].includes(r.state)
+     root.innerHTML='<p>'+E(status[r.state]||'Confira a fila.')+'</p>'+(free?'<p>Verificações previstas às 06h37, 12h37 e 18h37 de Brasília. Um envio por rodada, em ordem de data, até 24h depois do horário escolhido. Pode haver atraso.</p>'+btn('auto','Configurar publicação automática'):r.state==='queued'?btn('unschedule','Cancelar agendamento'):'')
+     lock(!free)
+     if(['sent','check'].includes(r.state)){$('#finish').disabled=false;$('#archive').disabled=false}
+     bind('unschedule',async()=>{await action('cancel');await refresh()})
+     bind('auto',async()=>{
+      if(!unchanged())throw Error('Salve as alterações e aprove novamente.')
+      const info=await api('social',{}, {op:'status'})
+      if(!alive()||!root.isConnected)return
+      const acc=info.accounts[d.channel.toLowerCase()]
+      if(!acc?.connected)throw Error('Conecte a conta antes de agendar.')
+      if(!unchanged()||!confirm('Autoriza publicar este conteúdo em '+acc.name+' no '+d.channel+' na próxima rodada após '+d.when.replace('T',' ')+' (Brasília)?\n\n'+d.text+(d.photo?'\n'+d.photo:'')))return
+      lock(true)
+      try{await api('scheduled',{}, {op:'schedule',id:item.id,rev:item.rev,label:acc.name,confirm:true})}finally{if(alive()&&root.isConnected)await refresh()}
+     })
+    }
+    refresh()
+   }
    async function move(state){
     const v=values()
     if(!v.text||!v.subject)throw Error('Preencha assunto e texto.')
@@ -277,7 +305,7 @@ export async function operations(ctx,extra={}){
    bind('sendNow',()=>{if(!unchanged())throw Error('Envie as mudanças para revisão.');mount('social',{network:d.channel,text:d.text,photo:d.photo})})
   }
   if(extra.item||extra.text)return editor(extra.item)
-  view('<p>Fila editorial do titular. O envio precisa de confirmação em Redes sociais.</p>'+btn('newCopy','Criar conteúdo',true)+pending.map(({data:d},i)=>'<button class="jo-line" data-post="'+i+'"><b>'+E(d.subject)+'</b><span>'+E(stages[d.state])+'</span><span>'+E(d.when?new Date(d.when).toLocaleString('pt-BR'):'Sem data')+'</span><span>'+E(d.channel)+'</span></button>').join(''))
+  view('<p>Fila editorial do titular. Revise o conteúdo e escolha o envio manual ou o agendamento com confirmação.</p>'+btn('newCopy','Criar conteúdo',true)+pending.map(({data:d},i)=>'<button class="jo-line" data-post="'+i+'"><b>'+E(d.subject)+'</b><span>'+E(stages[d.state])+'</span><span>'+E(d.when?new Date(d.when).toLocaleString('pt-BR'):'Sem data')+'</span><span>'+E(d.channel)+'</span></button>').join(''))
   bind('newCopy',()=>editor())
   host.querySelectorAll('[data-post]').forEach(b=>b.onclick=()=>editor(pending[b.dataset.post]))
  }

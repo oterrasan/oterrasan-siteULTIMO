@@ -333,6 +333,7 @@ class handler(BaseHTTPRequestHandler):
        if r['found'] is None:dangling+=1
        else:links.add((families[src,r['company_id']][0],src,r['contact_id']))
      return self.send(200,{'digest':hashlib.sha256(json.dumps(summary,separators=(',',':')).encode()).hexdigest(),'members':seen,'groups':len(set(g[0] for g in families.values())),'links':len(links),'missing_contacts':dangling})
+    if action=='scheduled':return self.scheduled(db,c,user,body)
     if action=='integrations':return self.integrations(db,c,user,body)
     if action=='pages':return self.customer_page(db,c,body,user)
     if action=='social':return self.social(c,user,body)
@@ -576,6 +577,7 @@ class handler(BaseHTTPRequestHandler):
   for user in c.fetchall():
    if not is_current_master(user):continue
    self.run_rules(db,c,user)
+   self.dispatch(db,c,user)
    ident=str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis/reminder/health/'+str(user['id'])))
    c.execute("INSERT INTO records(id,base,kind,title,status,body,created_by) VALUES(%s,'jarvis_connect','heartbeat','Agenda','active','{}',%s) ON DUPLICATE KEY UPDATE updated_at=UTC_TIMESTAMP()",(ident,user['id']))
   return self.send(200,{'ok':True})
@@ -637,10 +639,75 @@ class handler(BaseHTTPRequestHandler):
   c.execute("UPDATE records SET body=%s,updated_at=UTC_TIMESTAMP() WHERE id=%s AND base='jarvis_portal' AND kind='customer_page'",(raw,ident))
   db.commit()
   return self.send(200,{k:doc[k] for k in ('title','message','mode','brand','digest')} if op=='view' else {'ok':True})
- def social(self,c,user,body):
+ def scheduled(self,db,c,user,body):
+  require(self.command=='POST' and is_current_master(user),403,'Acesso restrito.')
+  uid=user['id'];op=clean(body.get('op'),24)
+  ident=clean(body.get('id'),36)
+  require(len(ident)==36,400,'Selecione um conteúdo salvo.')
+  job=str(uuid.uuid5(uuid.NAMESPACE_URL,'jarvis/autopost/'+str(uid)+'/'+ident))
+  db.begin()
+  c.execute("SELECT body,status FROM records WHERE id=%s AND base='jarvis_desk' AND kind='desk_item' AND created_by=%s FOR UPDATE",(ident,uid))
+  row=c.fetchone();require(row,404,'Conteúdo indisponível.')
+  doc=json.loads(row['body']);v=doc['value']
+  require(v.get('category')=='approval' and v.get('source')=='ops-v1',400,'Conteúdo inválido.')
+  c.execute("SELECT status,body FROM records WHERE id=%s AND base='jarvis_queue' AND kind='post' AND created_by=%s FOR UPDATE",(job,uid))
+  jobrow=c.fetchone();state=jobrow['status'] if jobrow else 'none'
+  prev=json.loads(jobrow['body']) if jobrow else {}
+  if op=='schedule':
+   require(body.get('confirm') is True and state in ('none','cancelled') and v.get('state')==2 and doc['rev']==body.get('rev') and row['status']=='active',409,'Confira a aprovação e reabra o conteúdo.')
+   channel=v.get('channel')
+   require(channel in ('Instagram','LinkedIn'),400,'Canal indisponível.')
+   net=channel.lower();label=clean(body.get('label'),150)
+   accounts=self.social(c,user,{'op':'status'},internal=True)['accounts']
+   require(accounts[net]['connected'] and accounts[net]['name']==label,409,'Confira a conta de destino.')
+   text=clean(v.get('text'),2200 if net=='instagram' else 3000)
+   require(text,400,'Texto obrigatório.')
+   if net=='instagram':
+    parsed=urlparse(clean(v.get('photo'),1600))
+    require(parsed.scheme=='https' and parsed.hostname and not parsed.username and not parsed.password and parsed.path.lower().endswith(('.jpg','.jpeg')),400,'Informe uma imagem JPEG pública em HTTPS.')
+   instant=datetime.datetime.fromisoformat(v['when'])
+   require(instant.tzinfo is None,400,'Horário inválido.')
+   ts=int(instant.replace(tzinfo=datetime.timezone(datetime.timedelta(hours=-3))).timestamp())
+   require(time.time()<ts<time.time()+366*86400,400,'Escolha uma data futura nos próximos 12 meses.')
+   c.execute("SELECT id FROM records WHERE base='jarvis_connect' AND kind='heartbeat' AND created_by=%s AND updated_at>DATE_SUB(UTC_TIMESTAMP(),INTERVAL 26 HOUR) LIMIT 1",(uid,))
+   require(c.fetchone(),409,'Verificação automática indisponível.')
+   prev=dict(id=ident,rev=doc['rev'],due=ts,label=label,net=net)
+   encoded=json.dumps(prev)
+   if jobrow:c.execute("UPDATE records SET status='queued',body=%s WHERE id=%s",(encoded,job))
+   else:c.execute("INSERT INTO records(id,base,kind,title,status,body,created_by) VALUES(%s,'jarvis_queue','post',%s,'queued',%s,%s)",(job,net,encoded,uid))
+   state='queued';self.audit(c,user,'post_schedule',ident)
+  elif op=='cancel':
+   require(state=='queued',409,'A publicação já saiu da fila.')
+   c.execute("UPDATE records SET status='cancelled' WHERE id=%s",(job,))
+   state='cancelled';self.audit(c,user,'post_cancel',ident)
+  else:require(op=='info',400,'Operação inválida.')
+  db.commit()
+  return self.send(200,dict(state=state,label=prev.get('label',''),due=prev.get('due')))
+ def dispatch(self,db,c,user):
+  uid=user['id']
+  db.begin()
+  c.execute("SELECT id,body FROM records WHERE base='jarvis_queue' AND kind='post' AND status='queued' AND created_by=%s AND CAST(JSON_UNQUOTE(JSON_EXTRACT(body,'$.due')) AS UNSIGNED)<=%s ORDER BY JSON_EXTRACT(body,'$.due'),id LIMIT 1 FOR UPDATE",(uid,int(time.time())))
+  job=c.fetchone()
+  if not job:db.commit();return
+  j=json.loads(job['body'])
+  c.execute("SELECT body FROM records WHERE id=%s AND base='jarvis_desk' AND kind='desk_item' AND status='active' AND created_by=%s FOR UPDATE",(j['id'],uid))
+  r=c.fetchone();doc=json.loads(r['body']) if r else {}
+  v=doc.get('value',{})
+  valid=doc.get('rev')==j['rev'] and v.get('state')==2 and time.time()-j['due']<86400
+  c.execute("UPDATE records SET status=%s WHERE id=%s",('processing' if valid else 'cancelled',job['id']))
+  db.commit()
+  if not valid:return
+  try:
+   result=self.social(c,user,dict(op='publish',net=j['net'],confirmed=True,label=j['label'],text=v['text'],image=v.get('photo','')),internal=True)
+   j['published']=str(result['id']);state='sent'
+  except Exception:
+   state='check'
+  c.execute("UPDATE records SET status=%s,body=%s WHERE id=%s AND status='processing'",(state,json.dumps(j),job['id']))
+  self.audit(c,user,'post_'+state,j['id'])
+ def social(self,c,user,body,internal=False):
   import re,http.client
   from urllib.parse import urlencode,quote
-  require(self.command=='POST' and is_current_master(user),403,'Restrito ao titular.')
+  require((self.command=='POST' or internal) and is_current_master(user),403,'Restrito ao titular.')
   uid=str(user['id'])
   config=json.loads(os.environ.get('JARVIS_SOCIAL_ACCOUNTS','{}')).get(uid,{})
   action=clean(body.get('op',''),40)
@@ -664,7 +731,8 @@ class handler(BaseHTTPRequestHandler):
    cfg=config.get(k) or {}
    return bool(cfg.get('token') and cfg.get('account') and cfg.get('label'))
   if action=='status':
-   return self.send(200,{'accounts':{k:{'connected':configured(k),'name':config[k]['label'] if configured(k) else ''} for k in ('instagram','linkedin')}})
+   result={'accounts':{k:{'connected':configured(k),'name':config[k]['label'] if configured(k) else ''} for k in ('instagram','linkedin')}}
+   return result if internal else self.send(200,result)
   net=clean(body.get('net',''),20)
   require(net in ('instagram','linkedin') and configured(net),409,'Conta não configurada no Jarvis.')
   cfg=config[net];ig=net=='instagram';account=cfg['account']
@@ -743,7 +811,7 @@ class handler(BaseHTTPRequestHandler):
   require(reply.get('id'),502,'Não houve confirmação com identificador. Verifique a rede.')
   c.execute("UPDATE records SET status='sent',body=%s WHERE id=%s AND base='jarvis_social'",(str(reply['id']),ident))
   self.audit(c,user,'social_'+action,ident)
-  return self.send(200,{'ok':True,'id':reply['id']})
+  return {'id':reply['id']} if internal else self.send(200,{'ok':True,'id':reply['id']})
  def audit(self,c,user,action,entity):c.execute('INSERT INTO audit_log(user_id,action,entity) VALUES(%s,%s,%s)',(user['id'],action,entity[:100]))
  def users(self,c,user,body):
   require(self.command=='GET',403,'Acesso exclusivo do master. Novas contas estão suspensas.')
