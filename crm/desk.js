@@ -28,7 +28,7 @@ export function createDesk({api,esc:E,money,num,day,modal,notice,open,go,access,
  }
  const contactView=(r,kind)=>'<b>'+E(r.legal_name||r.name||r.title||'Sem nome')+'</b><small>'+E([r.company_name,r.role,r.city,r.status,r.email,r.phone].filter(Boolean).join(' · '))+'</small>';
  async function operations(extra,n){
-  const mod=await import('./operacoes.js?v=1812-10')
+  const mod=await import('./operacoes.js?v=1812-11')
   if(n===generation)return mod.operations({$,val,E,api,btn,field,area,select,bind,access,money,day,localDay,persist,read,mount,open,say,alive:()=>generation===n,saveFile},extra)
  }
  function portfolio(extra,n){return showPortfolio({$,val,E,api,btn,field,area,bind,access,money,day,localDay,persist,read,mount,open,say,alive:()=>generation===n},extra)}

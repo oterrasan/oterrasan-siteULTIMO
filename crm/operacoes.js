@@ -1,3 +1,4 @@
+import {mapRoute} from './rota.js?v=1812-11'
 import {agenda,calendar} from './agenda-ops.js?v=1812-10'
 import {learn,signals} from './projecao.js?v=1812-5'
 import {extendForm,workStatus} from './setores.js?v=1812-4'
@@ -190,11 +191,18 @@ export async function operations(ctx,extra={}){
  }
  function visits(){
   const points=ongoing.map(r=>r.data).filter(d=>d.lat!=null&&d.lon!=null)
-  view('<p>Escolha a origem. A sequência aproxima cada parada da anterior em linha reta. Abra o mapa para conferir o trajeto por ruas. Ao abrir, as coordenadas irão ao Google Maps.</p>'+select('origin','Saída',points.map(d=>d.title))+'<div id="stops"></div><p>Cadastre coordenadas em Visitas, Obras ou Negociações.</p><a href="/crm/campo.html" target="_blank" rel="noopener">Abrir caderno para uso offline</a>')
+  view('<p>Escolha a origem. A sequência aproxima cada parada da anterior em linha reta. Abra o mapa para conferir o trajeto por ruas. Ao abrir, as coordenadas irão ao Google Maps.</p>'+select('origin','Saída',points.map(d=>d.title))+'<div id="plot"></div><div id="stops"></div><p>Cadastre coordenadas em Visitas, Obras ou Negociações.</p><a href="/crm/campo.html" target="_blank" rel="noopener">Abrir caderno para uso offline</a>')
   if(!points.length)return
   function draw(){
    const first=points[$('#origin').selectedIndex],ordered=[first,...route(points.filter(d=>d!==first),first)],pos=d=>d.lat+','+d.lon
-   $('#stops').innerHTML=ordered.map((d,i)=>'<p>'+(i+1)+'. <a rel="noopener noreferrer" target="_blank" href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(pos(d))+'">'+E(d.title)+'</a></p>').join('')+(ordered.length>1?'<a target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&origin='+pos(first)+'&destination='+pos(ordered[Math.min(4,ordered.length-1)])+'&waypoints='+encodeURIComponent(ordered.slice(1,Math.min(4,ordered.length-1)).map(pos).join('|'))+'">Ver trajeto das primeiras '+Math.min(5,ordered.length)+' paradas</a>':'')
+   const legs=mapRoute($('#plot'),ordered,pt=>{$('#origin').selectedIndex=points.indexOf(pt);draw()})
+   const link=(href,label)=>'<a target="_blank" rel="noopener noreferrer" href="'+href+'">'+E(label)+'</a>'
+   let links=''
+   for(let i=0;i<ordered.length-1;i+=4){
+    const end=Math.min(i+4,ordered.length-1)
+    links+='<p>'+link('https://www.google.com/maps/dir/?api=1&origin='+pos(ordered[i])+'&destination='+pos(ordered[end])+'&waypoints='+encodeURIComponent(ordered.slice(i+1,end).map(pos).join('|')),'Abrir trajeto · paradas '+(i+1)+' a '+(end+1))+'</p>'
+   }
+   $('#stops').innerHTML=links+ordered.map((d,i)=>'<p>'+(i+1)+'. '+link('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(pos(d)),d.title)+(i?' · '+legs[i]:'')+'</p>').join('')
   }
   $('#origin').onchange=draw;draw()
  }

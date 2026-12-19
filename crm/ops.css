@@ -19,6 +19,12 @@
 #jo details{border-top:1px solid #d6e0ea;padding:12px 0}
 #jo summary{cursor:pointer;font-weight:600}
 #jo pre{white-space:pre-wrap;font:inherit}
+#jo .route-chart{border:1px solid #dce6eb;background:#f7fafb;padding:15px;border-radius:14px;margin-top:16px}
+#jo .route-chart svg{width:100%;display:block;max-height:370px}
+#jo .route-chart g{cursor:pointer}
+#jo .route-chart g:focus circle,#jo .route-chart g:hover circle{stroke:#2ca891;stroke-width:4}
+#jo .route-chart>div:last-child{padding:12px;background:white;border-radius:10px}
+#jo .route-chart p{margin:6px 0}
 #jo .js-sector section{display:block;background:#f5f8fb;padding:16px;margin:14px 0;border:1px solid #e2e9ef;border-radius:12px}
 #jo .js-sector h3{margin:0}
 #jo .js-part{display:flex;align-items:end;gap:9px;flex-wrap:wrap;margin-bottom:8px}
