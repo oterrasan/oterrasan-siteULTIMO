@@ -630,6 +630,37 @@ function historyPopup(){
  form.onreset=()=>reload({});
  reload({});
 }
+function noteVoice(form){
+ const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!Speech)return;
+ const button=form.querySelector('#note-voice'),hint=form.querySelector('#voice-status'),body=form.elements.body,dialog=form.closest('dialog');
+ button.parentElement.hidden=false;
+ let active=null;
+ const finish=(message)=>{active=null;button.textContent='Ditar relato';hint.textContent=message};
+ const cancel=()=>{const mic=active;finish('');if(mic)mic.abort()};
+ const watch=new MutationObserver(()=>{if(!form.isConnected||!dialog.open){watch.disconnect();cancel()}});
+ watch.observe(dialog,{attributes:true,attributeFilter:['open'],subtree:true,childList:true});
+ form.addEventListener('submit',e=>{if(active){e.preventDefault();e.stopImmediatePropagation();active.stop();hint.textContent='Aguarde o fim do ditado e revise antes de salvar.'}},true);
+ button.onclick=()=>{
+  if(active){active.stop();return}
+  if(!confirm('O navegador pode enviar o áudio ao serviço de reconhecimento de voz. Iniciar ditado?'))return;
+  try{
+   const mic=active=new Speech();mic.lang='pt-BR';mic.interimResults=false;mic.continuous=true;
+   mic.onresult=e=>{
+    if(active!==mic||!form.isConnected||!dialog.open)return;
+    for(let i=e.resultIndex;i<e.results.length;i++){
+     const part=e.results[i];if(!part.isFinal)continue;
+     const next=(body.value?body.value+' ':'')+part[0].transcript.trim();
+     if(next.length>body.maxLength){cancel();hint.textContent='Limite de caracteres atingido. O último trecho não foi incluído.';return}
+     body.value=next;body.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+   };
+   mic.onerror=()=>{if(active===mic)finish('Ditado interrompido. Confira o microfone e as permissões.')};
+   mic.onend=()=>{if(active===mic)finish('Revise o texto antes de salvar.')};
+   mic.start();button.textContent='Parar ditado';hint.textContent='Ouvindo…';
+  }catch{cancel();hint.textContent='Ditado indisponível neste navegador.'}
+ };
+}
 async function noteEditor(data={},companyId){
  const area=base,req=renderSequence,seq=++recordOpenSequence,op=data.operation||{},id=data.company_id||companyId;
  const company=view==='companies'&&current?.id===id?current:await api('companies',{id});
@@ -647,11 +678,12 @@ async function noteEditor(data={},companyId){
  <label>Responsável<input readonly value="${esc(data.operation_labels?.assignee_id||user.name)}"></label>
  ${selectField('contact_id','Contato da empresa',contacts,op.contact_id)}
  <label class="wide">Descrição<textarea name="body" rows="4" maxlength="20000">${esc(data.body)}</textarea></label>
+ <div class="wide" hidden><button type="button" id="note-voice">Ditar relato</button> <span id="voice-status" role="status"></span></div>
  <label>Próximo agendamento<input type="date" name="due_date" value="${esc(due)}"></label>
  ${field('start_time','Horário',op.start_time||'','time')}
  <label class="wide">Anexo · PDF, Word, Excel, JPG ou PNG · até 1 MB<input type="file" name="attachment" accept=".pdf,.docx,.xlsx,.jpg,.jpeg,.png"></label>
  </div><p id="note-error" class="error" role="alert"></p><div class="actions"><button type="button" data-action="close">Cancelar</button><button>Salvar</button><button value="schedule">Salvar e agendar</button></div></form>`);
- const form=$('#note-editor'),f=form.elements;
+ const form=$('#note-editor'),f=form.elements;noteVoice(form);
  f.preset.value=custom?'other':title;
  f.preset.onchange=()=>{f.custom.required=f.preset.value==='other';$('#custom-title').hidden=!f.custom.required};
  f.preset.onchange();f.activity_date.required=true;
