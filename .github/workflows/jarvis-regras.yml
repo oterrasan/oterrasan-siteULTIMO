@@ -1,0 +1,46 @@
+name: Jarvis - lembretes internos
+on:
+  schedule:
+    - cron: '37 9,15,21 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/jarvis-regras.yml']
+permissions:
+  id-token: write
+  contents: none
+concurrency:
+  group: jarvis-internal-reminders
+  cancel-in-progress: false
+jobs:
+  reminders:
+    if: github.repository_id == '1081597828' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verificar prazos do Jarvis
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, time, urllib.request, urllib.parse
+          url = os.environ['ACTIONS_ID_TOKEN_REQUEST_URL'] + '&' + urllib.parse.urlencode({'audience':'https://www.grupoterrasan.com.br/api/crm?action=daily'})
+          auth = urllib.request.Request(url, headers={'Authorization':'Bearer '+os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']})
+          with urllib.request.urlopen(auth, timeout=12) as result:
+              token = json.load(result)['value']
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args): return None
+          opener = urllib.request.build_opener(NoRedirect)
+          for attempt in range(3):
+              try:
+                  job = urllib.request.Request('https://www.grupoterrasan.com.br/api/crm?action=daily',headers={'Authorization':'Bearer '+token})
+                  with opener.open(job, timeout=32) as response:
+                      if json.load(response).get('ok') is True:
+                          print('Verificação concluída.')
+                          break
+              except Exception:
+                  pass
+              if attempt == 2:
+                  raise SystemExit('Verificação não confirmada.')
+              time.sleep(12)
+          PY
