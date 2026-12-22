@@ -4,3 +4,22 @@
 @media(max-width:900px){.header-inner{display:flex;padding:0;min-height:76px;width:calc(100% - 36px);justify-content:space-between}.header-label{display:none}.menu-toggle{display:flex}.header nav{display:none;top:76px;margin:0;padding:18px 25px;gap:0;position:absolute;left:0;right:0;background:#fff;border-bottom:1px solid #d6e0e8}.header nav.open{display:flex}.header nav a{font-size:16px;padding:13px 0}.header nav a:last-child{margin:0;text-align:left}.header nav a[aria-current=page]{box-shadow:none;font-weight:700}.three-story{grid-template-columns:repeat(2,minmax(0,1fr))}.institutional-intro{gap:20px;grid-template-columns:1fr}.institutional-intro h2{font-size:31px}.facts{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:24px}.facts>div:nth-child(3){border-left:0;padding-left:0}.relationship-band .wrap{gap:24px}.relationship-band h2{font-size:29px}.process-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.split{gap:25px}.story-card h3{font-size:25px}}
 @media(max-width:600px){.hero{padding:29px 0}.home-hero{padding:34px 0}.home-hero h1{font-size:37px}.hero .intro{font-size:16px}.section,.news-section{padding:30px 0}.hub-grid,.three-story{grid-template-columns:1fr;gap:16px}.story-card,.three-story .story-card{padding:24px}.story-card h3{font-size:25px}.section-heading>p{margin-top:13px;max-width:none}.media-feature h2{font-size:30px}.facts strong{font-size:34px}.facts strong span{font-size:17px}.facts>div{padding:0 14px}.facts p{font-size:13px}.reach-line{display:block;padding-top:18px}.reach-line p{margin-top:9px}.connection-list a{padding:20px 0;gap:15px}.connection-list b{font-size:23px}.connection-list span{font-size:14px;max-width:180px}.relationship-band .wrap{flex-direction:column;align-items:start}.relationship-band{padding:28px 0}.relationship-band h2{font-size:28px}.process-strip{gap:18px}.process-strip b{font-size:18px}.editorial-note{padding:18px}.editorial-note h2{font-size:23px}.data-panel strong{font-size:42px}.split>h2{font-size:29px}.footer-top{gap:24px}.data-note{font-size:12px}}
 @media(prefers-reduced-motion:reduce){.story-card,.connection-list a{transition:none}}
+
+/* Navegação do portal e acessos diretos */
+.header nav a[href="/crm/"],.header nav a[href="/earth-studio/"]{font-weight:700;color:#245675}
+.header nav a:is([href="/crm/"],[href="/earth-studio/"]):is(:hover,:focus-visible){color:#1762a7;text-decoration:underline;text-underline-offset:4px}
+@media(min-width:901px){
+  .header .header-inner{max-width:none;width:calc(100% - 2 * clamp(20px,3vw,72px))}
+  .header nav{gap:clamp(10px,1.1vw,24px)}
+  .header nav a,.header nav a:last-child{padding:12px 0;font-size:clamp(12px,1.16vw,15px)}
+}
+@media(min-width:901px) and (max-width:1080px){
+  .header nav{display:grid;grid-template-columns:repeat(4,auto);gap:0 10px}
+  .header nav a,.header nav a:last-child{padding:8px 0;font-size:14px}
+}
+@media(max-width:900px){
+  .header nav.open{max-height:calc(100dvh - 76px);overflow-y:auto;align-items:stretch;justify-content:flex-start}
+  .header nav.open a{flex-shrink:0}
+  .header nav.open a:last-child{padding:13px 0}
+}
+.header nav a[href="/earth-studio/"]{border-bottom:2px solid transparent}
