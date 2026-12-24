@@ -1,0 +1,19 @@
+
+body{--azul:#074f9f;--ambar:#ff9900}
+body .gt-areas,body .drawing,body .record,body .relationship-band,body .section.soft,body footer{background:#fff;color:#233d59}
+body .hub-grid .bg-build:before{background-color:white}
+body .gt-areas{--gold:#bb5900;border-bottom:1px solid #dae5f0}
+body .gt-areas #gt-title,.gt-row button[aria-expanded=true],.gt-row button:hover,.gt-links a,.record h2,main h2,main h3,.record .eyebrow{color:var(--azul)}
+.gt-row button{color:#2d537a}
+.gt-row button span{color:#486586}
+.gt-row{border-color:#cddfed}
+.gt-content p,.record p{color:#324d65}
+#gt-title:before{height:3px;background:var(--ambar)}
+.gt-row button[aria-expanded=true] i,.gt-links a span{color:#e57b00}
+.record,.feature,.section.soft{border-top:1px solid #dae5f0}
+.record,.feature h2{border-left:3px solid var(--ambar);padding-left:22px}
+.feature,.section[id]{scroll-margin-top:115px}
+.feature .text-link{display:inline-block;margin-top:14px;color:var(--azul)}
+.live-cover{background-image:linear-gradient(#ffffff14,#ffffff55),url('../images/ovc-home-v6.jpg')}
+body .live-cover button,body .access a:first-child,body .tour-options button[aria-pressed=true]{background:#0757ac;color:#fff}
+body .access a:first-child:hover,body .live-cover button:hover{background:#003d85}

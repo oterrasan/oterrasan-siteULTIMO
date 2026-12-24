@@ -32,7 +32,7 @@
       ]
     },
     {
-      "source": "/:page(contato|encontre-sua-solucao|grupo|index|infoprodutos|jarvis|lions-terra|marcas|noticias|ovc|parcerias|politica-privacidade|produtos-servicos|tecnologias|termos-de-uso).html",
+      "source": "/:page(contato|encontre-sua-solucao|engenharia|grupo|index|infoprodutos|jarvis|lions-terra|marcas|noticias|ovc|parcerias|politica-privacidade|produtos-servicos|tecnologias|termos-de-uso).html",
       "headers": [
         {
           "key": "Content-Security-Policy",
