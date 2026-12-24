@@ -1,0 +1,50 @@
+body main>.hero>.wrap{min-height:clamp(186px,22vh,236px);padding-block:24px}
+body main>.gt-panorama>.wrap{min-height:clamp(240px,30vh,315px)}
+body main>.gt-panorama h1{font-size:clamp(37px,3.15vw,60px);line-height:1.04;color:#103d69}
+body main>.gt-panorama p{max-width:min(48%,59ch);margin-top:5px}
+body .gt-panorama:before{background-position:50% 46%;filter:saturate(.85)}
+body main>.hero.gt-panorama:after{background:linear-gradient(96deg,#fff 2%,#f5f9fc 35%,#f5f9fce6 43%,#f5f9fc00 68%)!important}
+main>.section.soft>.wrap,main>.relationship-band>.wrap,body>footer>.wrap,main .gt-areas .gt-inner{width:100%}
+.quick{width:var(--column);margin:auto;display:flex;align-items:center;gap:clamp(24px,4vw,70px);border-bottom:1px solid #ccdcea;padding:16px 0}
+.quick a{font:600 15px/1.5 Inter,sans-serif;color:#064f96}
+.quick a:hover{text-decoration:underline;text-underline-offset:5px}
+.quick a:after{content:' ↓';color:#af5900}
+.quick a:nth-child(2):before{content:'';display:inline-block;width:8px;height:8px;background:#ff9700;border-radius:50%;margin-right:8px}
+#portal,#noticias,#conexoes{scroll-margin-top:115px}
+main>.gt-areas{margin-top:0}
+.story-photo{display:block;width:100%;object-fit:cover}
+.scenes{position:absolute;right:0;top:10%;width:45%;height:75%;overflow:hidden;background:#edf4fa}
+.scenes img{position:absolute;inset:0;height:100%;opacity:0;transition:opacity .4s}
+.gt-inner:has(#area-media:not([hidden])) .scenes img:nth-child(1),.gt-inner:has(#area-tech:not([hidden])) .scenes img:nth-child(2),.gt-inner:has(#area-build:not([hidden])) .scenes img:nth-child(3),.gt-inner:has(#area-lions:not([hidden])) .scenes img:nth-child(4){opacity:1}
+main .gt-areas .gt-art{position:absolute;inset:auto 2% 5% auto;z-index:1;width:clamp(135px,13vw,215px);height:auto;aspect-ratio:1;mask-image:none;background:#fff;border-radius:50%;box-shadow:0 5px 18px #1137551a}
+.gt-art img{width:108%;left:-4%}
+.profile-lead .story-photo{height:clamp(175px,15vw,260px);margin-top:20px}
+.journey{display:grid;grid-template-columns:1fr 1.6fr 1fr;gap:8px;margin:28px 0}
+.journey img{height:clamp(155px,14vw,245px)}
+.connection-list .story-photo{height:165px;grid-column:1/-1}
+@media(min-width:1261px) and (max-width:1500px){.header .header-inner{gap:21px}.header #menu{gap:10px}.header #menu a{font-size:13px}}
+@media(max-width:900px){
+.quick{gap:12px;justify-content:space-between}
+.quick a{font-size:13px}
+body main>.hero>.wrap{min-height:166px}
+body main>.gt-panorama>.wrap{min-height:224px}
+body main>.gt-panorama p{max-width:56%}
+}
+@media(max-width:760px){
+body main>.hero.gt-panorama:after{background:linear-gradient(92deg,#fff 0%,#fffffff0 42%,#ffffff8a 82%,#fff3)!important}
+body main>.gt-panorama h1{max-width:100%;font-size:32px}
+body main>.gt-panorama p{max-width:90%}
+.quick{gap:6px;padding:12px 0}
+.quick a{font-size:clamp(11px,3.2vw,14px)}
+.quick a:after,.quick a:nth-child(2):before{display:none}
+.scenes{position:relative;inset:auto;width:100%;height:clamp(146px,43vw,230px);margin:18px 0 8px}
+main .gt-areas .gt-art{width:95px;top:calc(25px + clamp(146px,43vw,230px) - 46px);right:10px}
+.journey{grid-template-columns:1fr 1.35fr}
+.journey img:last-child{display:none}
+}
+@media(max-width:760px){
+body main>.hero.gt-panorama:after{background:linear-gradient(96deg,#fff 0%,#ffffffed 56%,#ffffffbc 86%,#ffffff68)!important}
+body main>.hero:not(.gt-panorama):after{background:linear-gradient(96deg,#fff 0%,#f7fafdde 75%,#ffffff70)!important}
+}
+@media(min-width:761px) and (max-width:900px){main .gt-areas .gt-options{width:51%}.gt-areas .gt-row button{font-size:21px}}
+@media(min-width:901px) and (max-width:1040px){.header #menu{gap:8px}.header #menu a{font-size:13px}}
