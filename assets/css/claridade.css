@@ -1,0 +1,18 @@
+
+/* As fotos internas recebem uma película branca. Banners e notícias conservam as cores originais. */
+main :is(.story-photo,.division-photo>div img,.drawing img,.audio-lead img),
+main .hub-grid .story-card:before{
+
+ filter:saturate(.36) contrast(.25) brightness(1.6);
+}
+main .story-card:not(.hub-grid .story-card):before,main .data-panel:before{filter:saturate(.35);opacity:.14}
+main :is(.crm-tour,.portal-showcase) img{filter:saturate(.45) contrast(.64) brightness(1.21)}
+main :is(.crm-tour,.portal-showcase) a:is(:hover,:focus-visible) img{filter:none}
+main .division h3,main .profile-example h3,main .story-card h3,main .service-contacts b{color:#003e84}
+main .division p,main .profile-example p,main .profile-lead p:not(.eyebrow){color:#18364d}
+main .division h3 span,main .gt-links a span,main .profile-example a{color:#a64600}
+main .service-contacts a{padding:17px 0;gap:12px}
+main .service-contacts b{font-size:clamp(19px,1.5vw,24px)}
+main .service-contacts span{color:#254764;font-size:15px}
+main .contact-photo{height:164px;margin-top:22px}
+@media(max-width:520px){main .service-contacts a{align-items:flex-start;flex-direction:column;gap:4px}}
