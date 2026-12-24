@@ -52,7 +52,8 @@ async function enter(submit){
     try{
       const studio=await import(url)
       $('gate').reset()
-      studio.iniciar()
+      await studio.iniciar()
+      conectarVocal(studio)
     }finally{URL.revokeObjectURL(url)}
   }catch{
     if($('msg'))$('msg').textContent='Não foi possível abrir o estúdio. Recarregue para tentar novamente.'
@@ -61,3 +62,32 @@ async function enter(submit){
 $('gate').onsubmit=e=>{e.preventDefault();if(!$('open').disabled)enter(true)}
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
 enter(false)
+
+function conectarVocal(studio) {
+  if (typeof studio.abrirSessaoVocal !== 'function') return
+  const button = document.createElement('button')
+  button.textContent = 'Sessão vocal'
+  button.type = 'button'
+  button.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:9999;background:#b7f492;color:#101710;border:0;border-radius:20px;padding:12px 18px;cursor:pointer'
+  const dialog = document.createElement('dialog')
+  dialog.style.cssText = 'background:#0d1212;width:min(1040px,95vw);padding:0;border:0;max-height:92vh'
+  const close = document.createElement('button')
+  close.textContent = 'Voltar ao estúdio'
+  close.type = 'button'
+  close.style.cssText = 'background:#182222;color:white;border:0;padding:14px;cursor:pointer'
+  const host = document.createElement('div')
+  let session
+  dialog.append(close,host)
+  document.body.append(button,dialog)
+  button.onclick = () => {
+    session ??= studio.abrirSessaoVocal(host)
+    dialog.showModal()
+  }
+  dialog.addEventListener('cancel',e=>e.preventDefault())
+  close.onclick = () => {
+    if(host.shadowRoot?.getElementById('rec')?.textContent.includes('Encerrar')) return alert('Encerre a gravação antes de voltar.')
+    host.shadowRoot?.querySelectorAll('audio').forEach(a=>a.pause())
+    dialog.close()
+  }
+  window.addEventListener('pagehide',()=>{session?.close();dialog.remove();button.remove()},{once:true})
+}
