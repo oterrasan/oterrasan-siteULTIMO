@@ -52,10 +52,10 @@ async function enter(submit){
     try{
       const studio=await import(url)
       $('gate').reset()
-      studio.iniciar()
+      await studio.iniciar()
     }finally{URL.revokeObjectURL(url)}
   }catch{
-    if($('msg'))$('msg').textContent='Não foi possível abrir o estúdio. Recarregue para tentar novamente.'
+    if($('msg'))$('msg').textContent='Não foi possível abrir o estúdio. Recarregue para tentar novamente.';else document.body.textContent='Não foi possível iniciar o Earthsound. Verifique o armazenamento do navegador e recarregue.'
   }finally{if($('open'))$('open').disabled=false}
 }
 $('gate').onsubmit=e=>{e.preventDefault();if(!$('open').disabled)enter(true)}
