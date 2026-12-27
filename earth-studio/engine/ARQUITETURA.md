@@ -29,14 +29,21 @@ origem e licença de qualquer modelo usado.
 - `pitch.mjs` — detecção de pitch por autocorrelação + correção por PSOLA
   (reescrito e testado), com `tuneVoice()` de alto nível compatível com a
   assinatura do motor atual em produção, para facilitar a troca futura.
-- `test/noise.test.mjs`, `test/pitch.test.mjs` — testes reais com
-  `node --test`, incluindo:
+- `live-tuner.mjs` — afinador **em tempo real** (o mostrador durante o canto),
+  separado em matemática pura testável (`detectPitchFrame`) e a parte que só
+  existe em navegador (`attachLiveTuner`, AnalyserNode/setInterval — **não
+  testada automaticamente nesta sessão**, precisa de verificação manual em
+  navegador real).
+- `test/noise.test.mjs`, `test/pitch.test.mjs`, `test/live-tuner.test.mjs` —
+  testes reais com `node --test`, incluindo:
   - tons puros (regressão do teste antigo, mas com limite de erro restrito)
   - silêncio e ruído branco puro → nunca "sucesso" vazio ou nota inventada
   - **voz sintética com harmônicos + vibrato**, que expõe uma limitação real
-    do PSOLA atual (ver abaixo).
+    do PSOLA atual (ver abaixo)
+  - salto abrupto de oitava no afinador ao vivo não deve travar na nota antiga
 
-Para rodar: `node --test earth-studio/engine/test/*.mjs`
+Para rodar: `node --test earth-studio/engine/test/*.mjs` (11 testes, 0 falhas
+nesta sessão)
 
 ## Limitação real confirmada por teste (não suposição)
 
@@ -54,11 +61,17 @@ formantes nos desvios grandes. Isto é DSP puro, sem custo, sem modelo.
 
 ## Pendências desta sessão (não acessível sem a sua máquina conectada)
 
-- `capture.mjs`, `audio.mjs`, `files.mjs`, `notes.mjs`, `store.mjs`,
-  `separar.py` (Demucs), `atelier.js/css` e `planejamento-vocal.py` foram
-  **lidos e auditados** (ver relatório da sessão), mas ainda **não
-  reescritos** aqui — ficaram para as próximas etapas, por ordem de
-  prioridade combinada com você.
+- Do `capture.mjs` original, a parte do **afinador ao vivo** já foi
+  reescrita e testada (`live-tuner.mjs`). Falta ainda a parte de
+  **gravação** (AudioWorklet `pcm()`) — essa é só "cola" de navegador,
+  com pouca lógica própria para testar isoladamente; será revisada e
+  limpa na próxima etapa, com verificação manual em navegador real
+  (não dá para automatizar sem navegador).
+- `audio.mjs`, `files.mjs`, `notes.mjs`, `store.mjs`, `separar.py`
+  (Demucs), `atelier.js/css` e `planejamento-vocal.py` foram **lidos e
+  auditados** (ver relatório da sessão), mas ainda **não reescritos**
+  aqui — ficaram para as próximas etapas, por ordem de prioridade
+  combinada com você.
 - O motor em produção vive cifrado dentro de `api/crm.py`
   (`EARTH_PREVIEW`, AES-GCM). Não foi e não será decifrado nem alterado
   nesta auditoria. A integração do motor novo com o fluxo de login/entrega
