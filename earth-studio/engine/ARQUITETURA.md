@@ -48,8 +48,26 @@ origem e licença de qualquer modelo usado.
   Pura, sem navegador; testada contra o `unzip` real do sistema, não contra
   a própria lógica (evita "testar o erro contra ele mesmo").
 
+## Ateliê (app/) — MVP funcional do Nível 1/2
+
+`app/index.html` + `app/app.mjs`: uma página real, fundo branco, ligando
+os módulos acima — gravar (microfone real do navegador), parar, afinar,
+limpar ruído, exportar WAV. **Não é a interface visual final** (a
+"unificação visual do painel" pedida por Roberto ainda não foi feita —
+isto é só o esqueleto funcional para provar que os módulos reescritos
+funcionam juntos, de ponta a ponta, com um microfone de verdade).
+
+**Testado de ponta a ponta em Chromium headless com microfone real**
+(`test/app.browser.test.mjs`): usa o dispositivo de áudio falso do
+Chromium (`--use-fake-device-for-media-stream`), alimentado com um tom
+sintético via `--use-file-for-fake-audio-capture` — sem essa flag, o
+dispositivo falso é **silencioso por padrão** (defeito de configuração
+que encontrei e corrigi no próprio teste, não no app). O teste percorre
+gravar → parar → afinar → limpar ruído → exportar WAV, e checa o
+arquivo WAV exportado de verdade, não um mock de nenhuma etapa.
+
 Para rodar:
-- JS: `node --test earth-studio/engine/test/*.mjs` (36 testes, 0 falhas;
+- JS: `node --test earth-studio/engine/test/*.mjs` (37 testes, 0 falhas;
   inclui testes em Chromium headless via Playwright, já instalado neste
   ambiente — nenhuma instalação extra necessária)
 - Python: `cd earth-studio/engine/test && python3 -m unittest test_separate test_lyrics_plan -v`

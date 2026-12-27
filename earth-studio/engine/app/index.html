@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Earthsound · Ateliê (MVP)</title>
+<style>
+  body { background: #ffffff; color: #20263c; font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin: 8vh auto; padding: 0 24px; }
+  h1 { font-size: 22px; }
+  button { font: inherit; padding: 10px 18px; border: 1px solid #cfd6e4; border-radius: 8px; background: #ffffff; margin: 4px 6px 4px 0; cursor: pointer; }
+  button:disabled { opacity: .4; cursor: default; }
+  button:hover:not(:disabled) { border-color: #8c422c; }
+  #status { margin-top: 18px; color: #4a5368; }
+</style>
+</head>
+<body>
+<h1>Earthsound · Ateliê (MVP do Nível 1/2)</h1>
+<p>Grava, afina e limpa ruído da sua própria voz — sem nenhum modelo externo.</p>
+<div>
+  <button id="rec">● Gravar</button>
+  <button id="stop" disabled>■ Parar</button>
+  <button id="tune" disabled>Afinar</button>
+  <button id="clean" disabled>Limpar ruído</button>
+  <button id="export" disabled>Exportar WAV</button>
+</div>
+<p id="status">Pronto.</p>
+<script type="module" src="./app.mjs"></script>
+</body>
+</html>
