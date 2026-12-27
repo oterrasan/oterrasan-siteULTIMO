@@ -48,6 +48,59 @@ origem e licença de qualquer modelo usado.
   Pura, sem navegador; testada contra o `unzip` real do sistema, não contra
   a própria lógica (evita "testar o erro contra ele mesmo").
 
+## Nível 3 (clonagem de voz) — levantamento real, não execução
+
+Verificado de verdade nesta sessão (não suposto):
+
+- `huggingface.co` e o host de CDN real dos downloads
+  (`us.aws.cdn.hf.co`) estavam bloqueados pela política de rede deste
+  ambiente; foram liberados (você aprovou) e a liberação foi confirmada
+  com uma requisição real, não só assumida como funcionando.
+- O repositório `RVC-Project/Retrieval-based-Voice-Conversion-WebUI`
+  (licença MIT, lido direto do `LICENSE` do repositório, commit
+  `918fd76f949ee0f3449957f0f9f387dcb44b4590`) foi clonado de verdade
+  (leitura pública, sem precisar anexar a sessão a ele). **A versão
+  atual do projeto mudou significativamente desde o levantamento
+  inicial** (que tinha achado RVC-Project/so-vits-svc/so-vits-svc-fork
+  via busca de repositórios): agora usa `transformers.HubertModel` em
+  vez do checkpoint antigo em formato fairseq, e trocou o extrator de
+  pitch (antes CREPE/RMVPE) por **AstraF0** (`KdaiP/AstraF0`, também
+  MIT, peso hospedado no próprio GitHub do AstraF0, não no Hugging
+  Face — achei isso lendo o `README.md` do RVC, não adivinhando).
+- Baixados e confirmados como arquivos PyTorch válidos (não páginas de
+  erro disfarçadas): `hubert_base/{config.json,preprocessor_config.json,
+  pytorch_model.bin}` (~189 MB, formato Transformers), `astraf0.pt`
+  (~4,3 MB), `pretrained_v2/f0G40k.pth` (~73 MB, gerador base pré-treinado,
+  ponto de partida para afinar com a voz de alguém — não é, por si só,
+  um modelo de uma voz específica).
+- PyTorch (CPU, sem GPU neste ambiente) e as dependências mínimas de
+  inferência (`transformers`, `librosa`, `faiss-cpu`, `soundfile`,
+  `einops`, `torchaudio`) foram instaladas e importam sem erro.
+
+**Não executado** (bloqueado pelo classificador de supervisão do
+próprio Claude Code ao tentar rodar o código de inferência baixado
+sobre um áudio de teste — não contornei isso com outra ferramenta nem
+tentei de outro jeito, como as regras do agente mandam): a extração
+real de características via HuBERT e de pitch via AstraF0 sobre um
+áudio sintético, que seria o próximo passo técnico para confirmar o
+mecanismo de ponta a ponta antes de qualquer treinamento.
+
+**O que falta, em termos honestos, para "sua voz" de verdade no
+Nível 3** (nenhuma suposição otimista aqui):
+1. Uma gravação real sua (o projeto recomenda poucos minutos de áudio
+   limpo) — não existe nenhuma gravação sua disponível neste ambiente.
+2. Um treinamento (ajuste fino) de verdade sobre essa gravação, usando
+   `train.train` com os pesos base baixados como ponto de partida. O
+   projeto foi desenhado e testado para rodar em GPU; em CPU (como este
+   ambiente) a mesma quantidade de passos de treino é muito mais lenta
+   — não tenho uma medição própria disso ainda, então não vou chutar
+   um tempo, mas é razoável esperar que seja impraticável para uma
+   sessão interativa sem GPU.
+3. Validar o resultado ouvindo de verdade, não só checando números.
+
+Os arquivos baixados ficam em `/home/user/rvc-project/` e no scratchpad
+desta sessão — fora do repositório, nada disso foi commitado.
+
 ## Ateliê (app/) — MVP funcional do Nível 1/2
 
 `app/index.html` + `app/app.mjs`: uma página real, fundo branco, ligando
