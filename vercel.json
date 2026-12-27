@@ -7,6 +7,10 @@
     "api/earth-audio.py": {
       "maxDuration": 300,
       "excludeFiles": "{assets/**,crm/**,crm-v2/**,**/*.html,**/*.csv,**/*.sqlite*,**/*.jsonl,**/*.xlsx,**/*.zip,**/*.gz}"
+    },
+    "api/style-reference.py": {
+      "maxDuration": 15,
+      "excludeFiles": "{assets/**,crm/**,crm-v2/**,**/*.html,**/*.csv,**/*.sqlite*,**/*.jsonl,**/*.xlsx,**/*.zip,**/*.gz}"
     }
   },
   "headers": [

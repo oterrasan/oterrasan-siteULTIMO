@@ -424,3 +424,106 @@ verdade seria trabalhar às cegas — exatamente o tipo de risco que não
 vale a pena correr sem necessidade. Preciso que o Codex mande esse
 pedaço que falta (o carregamento do Ateliê) para poder modernizar essa
 tela com o mesmo cuidado e teste real que usei no `style.css`.
+
+### Atualização: o Codex confirmou o bloqueio acima e indicou onde a montagem existe de fato
+
+O Codex (a pedido do titular) respondeu que o gerador que produz essa
+injeção (`work/web18.cjs`) não veio no pacote, mas o **resultado já
+montado** está em `earth-studio/fonte-real/work/verify19.mjs`, dentro de
+`export async function iniciar()`. Conferi essa afirmação, linha por
+linha, em vez de aceitá-la: `work/verify19.mjs` (2902 linhas) realmente
+existe nesta cópia; suas linhas 2320–2779 são **idênticas, byte a
+byte**, às 460 linhas originais de `web/atelier.js` (conferido com
+`diff`); a linha 2319 realmente injeta `atelier.css` (como `<style>`) e
+`atelier.html` (via `insertAdjacentHTML`) antes disso. O comprimento de
+linha que o Codex citou (21.672 caracteres) não bateu exatamente com o
+que medi (21.715) — diferença pequena, sem efeito na substância, mas
+registro a discrepância porque "nunca aceitar prova sem conferência"
+vale também para o que o Codex manda.
+
+Fui além da própria citação do Codex: achei uma segunda fonte,
+independente, que confirma tudo isso — `earth-studio/acesso.js`, que
+**já estava neste repositório**, mostra o mecanismo real de produção:
+depois do login, busca `/api/crm?action=earth_studio`, recebe
+`{module: "..."}` (uma string de código), transforma em Blob, importa
+como módulo e chama `await studio.iniciar()` — a mesma assinatura do
+`verify19.mjs`. As duas fontes batem.
+
+Com isso, testei a tela Ateliê de verdade pela primeira vez nesta
+sessão (servindo uma cópia local do `verify19.mjs`, com a rede externa
+bloqueada, nenhuma credencial real, nenhum dado de produção envolvido).
+**Resultado: já está moderna, bem desenhada e funcionando** — o visual
+que já existe (ilustração de paisagem sonora, cartões "Criar / Cantar e
+aprender / Produzir", tipografia serifada com destaque itálico) não
+precisa da reforma que eu temia. A cautela anterior (não mexer sem
+poder ver o resultado) foi a decisão certa.
+
+Descoberta importante, não relacionada ao visual: o painel real
+"Minha voz" (que só existe dentro do `verify19.mjs`, sem arquivo-fonte
+solto equivalente) revela que a síntese de voz **hoje depende do
+computador Windows do próprio Roberto estar ligado e conectado**
+("Windows conectado · Perfil de Roberto" / "Abra 'Conectar Earthsound ao
+portal' no computador de processamento") — o processamento roda lá, não
+na nuvem. Isso contraria diretamente a exigência original do titular de
+que tudo rodasse na nuvem, nunca no computador dele, e é provavelmente
+a origem da frustração que motivou todo este projeto de reconstrução. A
+solução em andamento (Hugging Face Space + função nativa na Vercel,
+documentadas acima) é exatamente o que substitui essa dependência.
+
+### Novo recurso: "Referência de estilo" (pedido do titular)
+
+Pedido: poder digitar o nome de um artista/banda/música, ou colar um
+link do YouTube, e receber um vocal/composição nova "no estilo" disso.
+
+**O que não foi construído, por decisão deliberada**: nenhum download
+ou processamento do áudio de terceiros. Isso violaria os Termos de
+Serviço do YouTube e, no Brasil, a Lei 9.610/98 (direito autoral sobre a
+gravação), além de poder esbarrar em direito de imagem e voz do artista
+— o mesmo fundamento dos processos movidos por gravadoras (Universal,
+Sony, Warner) contra a Suno e a Udio em 2024, por treinarem com
+gravações comerciais protegidas.
+
+**O que foi construído**: `api/style-reference.py` (função serverless
+nova, mesmo padrão comprovado de `api/crm.py`/`api/earth-audio.py`),
+com três formas de entrada convergindo no mesmo resultado, como o
+titular pediu ("não crie só uma forma"):
+1. Nome de artista/banda/estilo digitado livremente.
+2. Link do YouTube — do qual **só se lê o título e o canal**, via o
+   endpoint público de oEmbed do próprio YouTube (texto, não áudio/vídeo;
+   valida que o host é mesmo do YouTube antes de qualquer requisição).
+3. Os seletores já existentes (gênero/clima manuais), que continuam
+   funcionando e ficam preenchidos a partir do resultado, editáveis.
+
+O texto resultante passa por uma tabela heurística de gênero → (estilo,
+clima, andamento estimado) — classificação de gênero é informação
+pública e factual (o mesmo tipo de dado de uma ficha técnica), nenhuma
+letra, melodia ou áudio de terceiro é reproduzida. Como o próprio Codex
+observou ao revisar este recurso, título e artista não comprovam o BPM
+real de uma faixa — por isso o resultado é sempre rotulado como
+estimativa, e os campos do Ateliê continuam livres para ajuste manual
+antes de "Montar base".
+
+Integrado em `web/atelier.js`, na seção já existente "Montar uma base em
+camadas" (não foi criado um sistema paralelo). Testado de ponta a ponta
+de verdade: preenchido "Legião Urbana", clicado em "Usar como
+referência", confirmado que Gênero/Clima mudaram para Rock/Menor com a
+nota de estimativa correta, e clicado em "Montar base" — gerou a base em
+três pistas normalmente, sem nenhum erro de console.
+
+**Bug real encontrado e corrigido nesse processo**: havia uma chave `}`
+sobrando no fim de `web/atelier.js` (de uma edição anterior desta mesma
+sessão), que por acidente fechava um bloco que deve ficar
+propositalmente aberto (fechado só pelo trecho seguinte do painel de
+voz, dentro do `iniciar()` integrado). Sozinho, `atelier.js` parecia
+sintaticamente válido — só quebrava ao ser remontado dentro do
+`verify19.mjs` real, o que só pôde ser percebido porque finalmente foi
+possível testar a montagem completa. Removida; a sintaxe do arquivo
+remontado foi reconferida token a token (contagem de chaves via
+tokenizer, não só visual) antes de declarar corrigido.
+
+**Limitação que segue de pé, como no caso do Ateliê**: esta edição foi
+feita em `web/atelier.js` (arquivo-fonte solto). Para chegar à produção
+real, precisa passar pelo mesmo gerador (`web18.cjs`) que produz
+`verify19.mjs`/o módulo servido por `/api/crm?action=earth_studio` — esse
+gerador não está disponível aqui. O recurso está pronto e testado na
+cópia de revisão; falta ao Codex remontar o pacote de produção com ele.
