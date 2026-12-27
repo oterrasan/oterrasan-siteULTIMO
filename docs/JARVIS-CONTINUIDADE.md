@@ -14,6 +14,14 @@
 >
 > Branch de trabalho: `claude/jarvis-estabilidade`. **Nunca** `main`, nunca produção,
 > nunca banco de dados, nunca credenciais, nunca outro projeto.
+>
+> **Este documento e a atualização correspondente em `docs/JARVIS-AUDITORIA.md` foram
+> commitados em `db5ff90`** (logo após `34abf45`, o último commit de código desta
+> rodada) — sem nenhuma mudança de código, só os dois arquivos `.md`. Confirmado
+> enviado à branch remota `claude/jarvis-estabilidade` no mesmo hash. Se uma sessão
+> futura não tiver mais o histórico desta conversa, `git log --oneline` a partir de
+> `db5ff90` já traz tudo o que havia a registrar até aqui — este documento é o
+> substituto completo da conversa que o gerou, não um resumo parcial dela.
 
 ---
 
