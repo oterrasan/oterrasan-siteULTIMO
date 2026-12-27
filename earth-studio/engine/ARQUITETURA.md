@@ -50,7 +50,8 @@ origem e licença de qualquer modelo usado.
 
 Para rodar:
 - JS: `node --test earth-studio/engine/test/*.mjs` (26 testes, 0 falhas)
-- Python: `cd earth-studio/engine/test && python3 -m unittest test_separate -v` (6 testes, 0 falhas)
+- Python: `cd earth-studio/engine/test && python3 -m unittest test_separate test_lyrics_plan -v`
+  (16 testes, 0 falhas; requer `pip install cmudict` para os testes de letra)
 
 ## Limitação real confirmada por teste (não suposição)
 
@@ -95,8 +96,17 @@ formantes nos desvios grandes. Isto é DSP puro, sem custo, sem modelo.
   validada nesta sessão** — o arquivo `modelos/demucs.onnx` não está
   disponível aqui; qualquer mudança nessa parte precisa ser conferida
   com o modelo real antes de produção).
-- `planejamento-vocal.py` (alinhamento de letra a uma guia de canto, usa
-  `cmudict`/`parselmouth`) foi **lido e auditado**, ainda não reescrito.
+- `lyrics_plan.py` — reescrita do antigo `planejamento-vocal.py`, separada em:
+  - `split_syllables()` e `plan_without_guide()` — pura letra→sílaba→nota
+    sem gravação-guia, **testadas de verdade** (10 testes, usando o
+    `cmudict` real instalado via PyPI — dados abertos, sem custo, não é
+    "modelo de IA").
+  - `plan_with_guide()` — alinhamento a uma gravação-guia real via
+    Praat/parselmouth, portada sem alteração de lógica mas **NÃO testada
+    nesta sessão** (parselmouth não instalado; é uma dependência maior,
+    com binários compilados, diferente de cmudict — não instalei sem
+    necessidade comprovada). Lança erro claro se parselmouth faltar, em
+    vez de falhar confuso.
 - `atelier.js/css` (interface do Ateliê) — auditado, fica para a etapa de
   unificação visual do painel, por último na ordem combinada.
 - O motor em produção vive cifrado dentro de `api/crm.py`

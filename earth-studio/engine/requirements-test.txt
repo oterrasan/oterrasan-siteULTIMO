@@ -1,0 +1,7 @@
+# Dependências só para RODAR OS TESTES deste diretório (não é dependência
+# de produção). numpy e onnxruntime já eram usados pelo motor de separação
+# de instrumentos; cmudict é dado aberto (dicionário de pronúncia), sem
+# custo, usado só para testar lyrics_plan.py.
+numpy
+onnxruntime
+cmudict
