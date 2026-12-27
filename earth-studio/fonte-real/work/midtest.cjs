@@ -1,0 +1,16 @@
+const fs=require('fs')
+const src=fs.readFileSync('work/test.cjs','utf8')
+const before=src.slice(0,src.indexOf("await click('#retune')"))
+const after=src.slice(src.indexOf('}finally{await b.close()'))
+fs.writeFileSync('work/notes-test.cjs',before+`
+async function dl(s){const [d]=await Promise.all([page.waitForEvent('download'),click(s)]);return await d.path()}
+await click('#toRoll');await q('#pianoRoll').waitFor()
+const first=+(await q('#mNote').inputValue())
+await click('#upNote');assert.equal(+(await q('#mNote').inputValue()),first+1)
+await q('#mVel').fill('92');await click('#editMidi');await click('#qNotes')
+const path=await dl('#saveMidi')
+await q('#midiFile').setInputFiles(path);await wait(400)
+assert.equal(await q('#mVel').inputValue(),'92')
+await page.reload();await click('nav button:has-text("MIDI")');assert.equal(await q('#mVel').inputValue(),'92')
+console.log('MIDI OK')
+`+after)

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Earthsound · Canto</title>
+<style>
+*{box-sizing:border-box}body{background:white;color:#132f49;font:16px/1.5 system-ui,-apple-system,sans-serif;margin:0}main,header{max-width:760px;margin:auto;padding:20px clamp(15px,4vw,36px)}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #dbe3ec}b{font-size:21px;letter-spacing:-.8px}b:before{content:'≋';color:white;background:#cd4624;border-radius:50%;display:inline-block;text-align:center;width:32px;line-height:32px;margin-right:10px}small,p{color:#4d6477}small{display:block;font-size:14px}h1{line-height:1.12;font-size:clamp(26px,5vw,36px);margin:12px 0}p{margin:8px 0 18px}button,input,textarea,select,a{border:1px solid #b2c3d4;border-radius:10px;min-height:48px;font:inherit;padding:11px 13px;color:inherit;background:white;width:100%;max-width:100%;min-width:0}button,a{font-weight:650;cursor:pointer;text-align:center;text-decoration:none}a{display:block}button:disabled{opacity:.6}header button{width:auto;font-size:14px;border:0}label{display:block;margin:13px 0 6px;font-weight:600}.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}.cols>*{min-width:0}.go{background:#133d66;color:white;border:0;margin-top:16px}textarea{resize:vertical;min-height:108px}input#code{letter-spacing:3px;font-size:20px}audio,progress{width:100%;margin:12px 0;accent-color:#cb4225}#msg{margin:14px 0;color:#983617;font-weight:600;overflow-wrap:anywhere}.tag{color:#a83d21;font-size:12px;font-weight:bold;letter-spacing:2px}fieldset{border:0;margin:0;padding:0;min-width:0}[hidden]{display:none!important}#listen{padding:12px 16px;background:#f1f6fa;border-radius:12px}#file{font-size:14px}#notice{margin:20px 0} @media(max-width:345px){.cols{display:block}}
+</style></head><body><header><b>Earthsound</b><button id="leave" hidden>Desconectar</button></header>
+<main><div class="tag">EARTH 83 &nbsp; / &nbsp; CANTO</div>
+<section id="pair"><h1>Conectar ao estúdio</h1><p>Use o código de dez dígitos exibido no computador que processa sua voz.</p>
+<label for="code">Código do Windows</label><input type="text" id="code" autocomplete="off" maxlength="10" inputmode="numeric">
+<button class="go" id="join">Conectar</button></section>
+<section id="panel" hidden><h1>Minha voz</h1><small>Roberto Terrasan · Síntese experimental no Windows</small>
+<fieldset id="controls">
+<label for="words">Letra em inglês</label><textarea id="words" maxlength="250" placeholder="Uma frase por linha" spellcheck="false"></textarea>
+<small>Até 32 sílabas e 20 segundos por tomada.</small>
+<label for="mode">Melodia</label><select id="mode"><option value="auto">Criar a partir da letra</option><option value="guide">Seguir uma guia vocal</option></select>
+<div id="guide" hidden><label for="file">Guia cantada sem instrumentos</label><input type="file" id="file" accept="audio/*,.wav,.m4a,.mp3,.aiff"><small>Use a mesma letra da guia. Prefira WAV ou M4A de 0,5 a 20 segundos. O encaixe é aproximado.</small></div>
+<div class="cols"><div><label for="bpm">Andamento</label><input id="bpm" type="number" min="60" max="160" value="96" inputmode="numeric"><small>60 a 160 BPM</small></div>
+<div><label for="shift">Tom</label><select id="shift"></select><small>Semitons</small></div></div>
+<label for="quality">Processamento</label><select id="quality"><option value="10">Rápido · 10 etapas</option><option value="18">Detalhado · 18 etapas</option></select>
+<button class="go" id="create">Gerar canto</button></fieldset>
+<progress id="progress" hidden></progress><button id="cancel" hidden>Cancelar geração</button></section>
+<div id="msg" role="status"></div><section id="listen" hidden><strong>Última tomada</strong><audio id="player" controls preload="metadata"></audio><a id="save" download="Earthsound.wav" href="/take.wav">Salvar WAV</a><small>Salve antes de gerar outra tomada ou de desconectar.</small></section>
+<small id="notice"></small></main><script src="/controle.js"></script></body></html>

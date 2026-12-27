@@ -1,0 +1,265 @@
+body.atelier{color-scheme:light;background:#ffffff;color:#232332}
+.atelier>header,.atelier>main,.atelier>section,.atelier>footer,.atelier #tunerPanel:not([hidden]){display:none}
+body.atelier dialog{color:#fff;color-scheme:dark}
+#garden,#garden *{box-sizing:border-box}
+#garden{font:16px/1.4 "Segoe UI",sans-serif;min-height:100vh;display:flex;flex-direction:column;max-width:1750px;margin:auto;padding:0 6vw}
+#garden[hidden],#garden [hidden]{display:none}
+#garden button,#garden input,#garden textarea{background:none;border:0;border-radius:0;font:inherit;color:inherit;padding:0;transition:color .2s}
+#garden button{font-size:14px;font-weight:600}
+#garden button:hover{color:#bc401e}
+#garden :focus-visible{outline:2px solid #ca452c;outline-offset:3px}
+#garden .topline,#garden .bottomline{display:flex;align-items:center;gap:24px;padding:24px 0;border-bottom:1px solid #d8dfeb}
+#garden #front{display:flex;gap:9px;align-items:center;font-size:23px;letter-spacing:-1.3px;font-weight:750}
+#garden .spacer{flex:1}
+#garden .outline{border:1px solid #bcb8b3;padding:10px 17px;border-radius:28px}
+#garden .bottomline{justify-content:space-between;border:0;border-top:1px solid #d8dfeb;font-size:12px;color:#645f5d;padding:16px 0}
+#lobby{flex:1;display:flex;align-items:center;position:relative;isolation:isolate}
+#landscape{position:absolute;right:0;width:57%;z-index:-1;pointer-events:none}
+#landscape svg{display:block;width:100%}
+#garden .intro{padding:5vh 0;width:43%}
+#garden .kicker{font-size:11px;letter-spacing:2.3px;font-weight:750;color:#8c422c}
+#garden h1{font:normal clamp(48px,5.3vw,96px)/1 Georgia,serif;letter-spacing:-.055em;margin:24px 0 36px}
+#garden em{color:#c4472a}
+#garden .choices{width:94%;max-width:465px}
+#garden .choices button{width:100%;border-top:1px solid #d8dfeb;padding:16px 50px 16px 0;text-align:left;display:block;position:relative}
+#garden .choices button:after{content:'↗';position:absolute;right:2px;top:50%;transform:translateY(-50%);font-size:20px;width:38px;height:38px;line-height:38px;text-align:center;background:#f5f7fb;border-radius:100%}
+#garden .choices #sing:after,#garden .choices button:hover:after{background:#dd4729;color:white}
+#garden .choices span{font-size:21px;letter-spacing:-.65px;display:block}
+#garden .choices small{color:#655f5d;font-weight:400;font-size:14px}
+#garden #resumeSong{margin-top:12px;color:#a73519;overflow-wrap:anywhere}
+#room{flex:1}
+#garden .workspace{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:5vw;padding:5vh 0}
+#garden #songName{display:block;width:100%;font:36px Georgia;letter-spacing:-1px;margin:18px 0 4px}
+#saveHint,#helper{color:#675e54;font-size:13px;overflow-wrap:anywhere}
+#garden .canvas{text-align:center;padding:20px 0;border-block:1px solid #d8dfeb;margin:22px 0}
+#ribbon{width:100%;height:100px}
+#duration{font-variant-numeric:tabular-nums;font-size:14px}
+#vocalCue{font:26px Georgia;min-height:36px}
+#garden #transport{justify-content:center;gap:24px;margin:15px 0}
+#garden #transport button{min-width:65px}
+#garden #take,#garden #saveSong{background:#c93e20;color:white;padding:14px 25px;border-radius:50px;font-size:17px}
+#garden #saveSong{background:#242336;padding:11px 17px;font-size:14px;margin-left:auto}
+#garden .toolbar{gap:18px}
+#garden .book{display:flex;flex-direction:column;border-left:1px solid #d8dfeb;padding-left:4vw}
+#garden #verses{flex:1;min-height:315px;margin:20px 0;resize:vertical;font:22px/1.65 Georgia;background:repeating-linear-gradient(transparent 0 calc(1.65em - 1px),#d8dfeb calc(1.65em - 1px) 1.65em)}
+#garden #verses.large{font-size:31px}
+#garden #saveWords{align-self:start}
+#garden #parts>div{display:grid;grid-template-columns:1fr 30% 80px;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #d8dfeb}
+#parts span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#garden #parts input{accent-color:#c4472a;width:100%}
+#garden #parts button{font-size:13px}
+#garden button:disabled{opacity:.4;cursor:default}
+#outStudio{background:#ffcf9e;color:#222}
+@media(max-width:800px){
+#garden{padding:0 5vw}#garden .topline{gap:10px;padding:17px 0;flex-wrap:wrap}
+#garden #front{font-size:18px;gap:4px}#front svg{width:25px}
+#garden .topline button{font-size:12px}#garden .outline{padding:7px 9px}
+#garden .intro{width:100%;padding:24px 0}
+#garden .choices{width:100%;max-width:none}
+#garden h1{font-size:clamp(35px,7vw,50px);margin-bottom:40px}
+#landscape{width:41%;top:52px;right:-3%}
+#garden .choices span{font-size:19px}
+#garden .choices small{font-size:13px}
+#garden .workspace{display:block;padding:18px 0}
+#garden .book{border:0;border-top:1px solid #d8dfeb;padding:20px 0;margin-top:20px}
+#garden .toolbar{gap:12px}#garden #songName{font-size:26px}
+#garden #transport{gap:12px}#garden #take{font-size:15px;padding:12px 16px}
+#garden .bottomline{font-size:11px}
+}
+@media(max-width:450px){#garden #mySongs{order:3;width:100%;text-align:right}#garden .intro{padding-top:30px}#garden h1{font-size:9vw;margin-bottom:50px}#garden .kicker{font-size:10px}#garden .bottomline span{max-width:48%}}
+
+#garden{padding:0 3.6vw;background:#ffffff;color:#232333;max-width:1700px}
+body.atelier{background:#ffffff}
+#garden .topline{padding:16px 0;gap:20px}
+#garden .shell{display:grid;grid-template-columns:172px minmax(0,1fr);flex:1}
+#garden .rail{border-right:1px solid #d8dfeb;padding:27px 14px 0 0}
+#garden .rail button{display:flex;gap:10px;align-items:center;padding:12px 9px;margin-bottom:3px;width:100%;font-size:14px;color:#4b4650;border-radius:10px;text-align:left}
+#garden .rail button:hover,#garden .rail .current{color:#a73721;background:#f5f7fb}
+#garden .rail #fold{font-size:12px;color:#7c706c;margin-bottom:15px}
+#garden .pages{padding:0 0 30px 3vw}
+#garden .shell.folded{grid-template-columns:60px minmax(0,1fr)}
+.folded #links span{display:none}
+#garden #lobby{display:block}
+.banner{position:relative;padding:34px 0 22px;min-height:162px;isolation:isolate}
+#landscape{width:30%;max-width:310px;height:100%;top:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#landscape svg{height:132%;width:100%}
+#garden h1{font-size:clamp(36px,3.65vw,68px);margin:12px 0 4px;max-width:72%}
+#garden #last,#garden #recent{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+#garden #last{max-width:72%;margin-top:12px}
+#garden #last button{font-size:13px;max-width:245px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0}
+#board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.4vw}
+#garden h2{font:normal 25px Georgia;letter-spacing:-.7px;margin:0 0 14px}
+#garden .group{--ink:#ae4027;--wash:#f5f7fb}
+#garden .group:nth-child(2){--ink:#30405c;--wash:#f5f7fb}
+#garden .group:nth-child(3){--ink:#615080;--wash:#ece7f6}
+#garden .tile{display:grid;grid-template-columns:38px 1fr;align-items:center;text-align:left;gap:12px;width:100%;background:#ffffff;border:1px solid #d8dfeb;box-shadow:0 2px 3px #42240304;border-radius:15px;padding:14px;margin:0 0 11px;min-height:105px}
+#garden .tile:hover{border-color:var(--ink);color:var(--ink);box-shadow:0 5px 15px #4224030c}
+#garden .tile strong{display:block;font-size:16px;letter-spacing:-.35px;line-height:1.24;margin:0 0 5px}
+#garden .tile small{display:block;line-height:1.38;font-weight:400;color:#625d60;font-size:13px}
+#garden .tile i{display:grid;place-items:center;width:38px;height:38px;background:var(--wash);color:var(--ink);border-radius:50%}
+#garden select,#garden #guide input:not([type=range]){padding:9px 10px;border-radius:10px;background:#ffffff;border:1px solid #d8dfeb;font-size:14px}
+#garden #guide{padding-top:25px}
+#garden #guide h2{font-size:31px;margin:4px 0 6px}
+#garden #guide p,#garden .assist{margin:6px 0 14px;color:#645f5d;font-size:15px}
+#garden #guide button,#garden #parts button:not(.selectTrack){padding:9px 13px;border-radius:10px;border:1px solid #d8dfeb;background:#ffffff;font-size:14px}
+#garden #guide button:hover,#garden #guide .chosen{border-color:#c4472a;color:#a4391e}
+#garden #guide button.primary{background:#293042;color:white;border-color:#293042}
+#garden #guide button.info{padding:0 5px;border:0;font-size:18px;background:none}
+#garden #guide .keys button{min-height:52px}
+#garden #guide #sequence{min-height:20px;color:#913d28;font-size:14px}
+#garden #guide label{color:#524f4b;font-size:14px}
+#garden #guide input[type=range]{accent-color:#ca482a}
+#garden #guide .palette{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+#garden #guide .palette button{display:flex;gap:8px;align-items:center}
+#garden #guide .palette svg{color:#ae4226}
+#garden #guide .palette small{color:#6b6261;font-size:12px}
+#garden #guide details{margin:10px 0;font-size:14px}
+#garden #guide summary{cursor:pointer;color:#974429}
+#garden .workspace{padding:18px 0;gap:3vw}
+#garden .book{padding-left:3vw}
+#garden #parts .selectTrack{text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#garden #feedback:not(:empty),#garden #explain:not(:empty){background:#d8dfeb;padding:10px 14px;font-size:14px;border-radius:9px;margin-top:10px;overflow-wrap:anywhere}
+#garden #feedback:empty{display:none}
+#garden #parts button:not(.selectTrack){padding:6px}
+#garden #writerMore{text-align:left;color:#a33821}
+#garden .free .assist{display:none}
+#garden #guide #askLocal{flex:1;min-width:170px}
+#garden .topline #fresh{color:#a53922}
+#garden .group h2{color:var(--ink)}
+#garden #guide .readout{font-size:15px;color:#30405c}
+.atelier dialog{background:#ffffff!important;color:#202334!important;color-scheme:light!important}
+.atelier dialog button,.atelier dialog input,.atelier dialog select{background:#ffffff;color:#283446;border-color:#d8dfeb}
+.atelier dialog p,.atelier dialog label,.atelier dialog small{color:#625d60}
+.atelier dialog #results select{max-width:150px}
+.atelier dialog #results button:first-child{color:#9c4823}
+@media(max-width:1150px){
+#garden .shell{grid-template-columns:60px minmax(0,1fr)}#garden #links span{display:none}
+#garden .rail #fold{font-size:0}#garden .rail #fold:after{content:'☰';font-size:18px}
+#garden .shell.folded{grid-template-columns:158px minmax(0,1fr)}#garden .folded #links span{display:block}
+#garden .tile{padding:10px;gap:8px;min-height:118px}#garden .tile strong{font-size:15px}
+}
+@media(max-width:860px){
+#garden .shell,#garden .shell.folded{display:block}#garden .pages{padding-left:0}
+#garden .rail{border:0;border-bottom:1px solid #d8dfeb;padding:6px 0}
+#links{display:flex;overflow:auto}#garden .rail #fold{display:none}#garden #links span{display:block}
+#garden .rail button{flex:none;width:auto;font-size:13px;white-space:nowrap;gap:6px;margin:0;padding:8px}
+#garden .topline{gap:12px;justify-content:space-between}
+#garden .topline #mySongs{display:none}#garden .topline #fresh{order:4}
+#garden .workspace{display:block}
+#garden .group h2{font-size:21px}
+#garden .tile{display:block;min-height:158px}#garden .tile i{margin-bottom:8px}
+}
+@media(max-width:680px){
+#board{display:block}
+#garden .tile{display:grid;min-height:76px;gap:12px;margin-bottom:8px}
+#garden .tile i{margin:0}
+#garden .group h2{margin:20px 0 12px}
+#garden h1{font-size:35px;max-width:68%}
+#garden .banner{padding:24px 0 0;min-height:0}
+#landscape{width:37%;right:0;top:18px;height:105px}
+#garden .topline{gap:8px}#garden .topline .spacer{display:none}
+#garden #experience{font-size:12px;padding:7px 4px}
+#garden .topline #fresh{order:0}
+#garden .kicker{letter-spacing:1px;font-size:9px}
+#garden .topline #front{width:55%}
+#garden #last{max-width:none}
+#garden #guide h2{font-size:26px}
+#garden #guide .row button{min-height:42px}
+#garden .topline .outline{font-size:12px}
+}
+#garden #lobby[hidden],#garden #room[hidden]{display:none}
+#garden #landscape svg{height:111%}
+#garden #guide .info{width:28px;min-height:28px}
+#garden #guide .readout{margin:7px 0}
+#garden #guide #askLocal{width:100%}
+#garden #guide b{color:#30405c}
+#garden #guide #sequence{overflow-wrap:anywhere}
+#garden #guide .row{gap:9px}
+#garden #guide .support{font-size:13px;border:0;color:#9d371f;background:none;padding:5px 0}
+#garden #parts .selectTrack{padding:10px 0}
+#garden .rail button svg{flex:none}
+#garden .book{min-width:0}
+#garden #saveWords{margin-top:5px}
+#garden .topline select:disabled{opacity:.5}
+@media(max-width:680px){#garden .topline #front{width:49%}#garden #landscape svg{height:100%}#garden #guide button{font-size:13px}#garden #guide .keys{gap:4px}#garden #guide .keys button{padding:8px}#garden .canvas #transport{flex-wrap:wrap}#garden .topline{flex-wrap:wrap}.workspace>div{min-width:0}}
+
+#garden #macDashboard,#garden #macTransport,#macPanel{border:1px solid #b44525;color:#983b20;background:#ffffff;border-radius:24px;padding:10px 14px;font-weight:650}
+#garden #macDashboard.macOK,#garden #macTransport.macOK,#macPanel.macOK{background:#f5f7fb;color:#30405c;border-color:#79b294}
+#garden #macState{font-size:13px;color:#30405c;margin-bottom:8px}
+#macStatus15{font-weight:600}#getMic15{color:#75dfc1}body.atelier #getMic15{color:#30405c}
+#modal details summary{cursor:pointer}
+#garden .topline{flex-wrap:wrap}
+@media(max-width:760px){#garden #transport #macTransport{flex-basis:100%;min-height:43px}#garden #macDashboard{flex:1 1 150px}#garden .topline #front{width:auto}}
+
+#garden #parts>div{grid-template-columns:minmax(0,1fr) minmax(70px,24%) 80px 70px}
+#garden #parts button.deletePart:not(.selectTrack){color:#a93122;background:#ffffff;border:1px solid #e7b5a6;min-height:38px}
+#garden #parts button.deletePart:not(.selectTrack):hover{background:#a93122;color:white}
+@media(max-width:1040px){
+ #garden #parts>div{grid-template-columns:minmax(0,1fr) 80px 70px;gap:5px 10px}
+ #garden #parts .selectTrack{grid-column:1/-1;white-space:normal;overflow-wrap:anywhere;padding:5px 0}
+ #garden #parts button:not(.selectTrack){min-height:44px}
+}
+
+html,body,body.atelier,body.atelier dialog,body dialog{background:#fff;color:#20263c;color-scheme:light}
+body{--line:#dbe0ea;--mint:#b13722;font:15px/1.5 'Segoe UI',system-ui,sans-serif}
+body>header,body>footer,body>section,body>main,body>main article,body>main aside,#tabs,#tools,#edits,#region,#scroll,#sheet,.head,#garden,#garden .rail,#garden .pages,#garden .book,#garden #verses,#garden .canvas,#tunerPanel:not([hidden]),#modal,#body{background:#fff;color:#20263c}
+body>header{padding:16px 2vw;border-bottom:1px solid var(--line)}
+body>header strong{letter-spacing:-.6px;font-size:21px}
+body>header input{min-width:100px;max-width:100%}
+body button,body input,body select,body textarea{background:#fff;border-color:#cdd4e0;color:#232b43;accent-color:#bd4028}
+body button{border-radius:8px;min-height:35px}
+body button:hover,body button.on,#garden .toolbar button:hover{color:#ad331f;border-color:#c44026}
+body button:focus-visible,body select:focus-visible{outline:3px solid #2458b5;outline-offset:3px}
+body button.hot,body button.hot:hover,body #play,body #labApply,#garden #guide .primary,#garden #guide .primary:hover,#garden #take,body #rec{background:#b83d26;color:white;border-color:#b83d26}
+body #outStudio,body #fastNoise,body #fastTune,#garden #deep,#garden #quickNoise,#garden #quickTune{background:#fff;color:#a0301d;border:1px solid #cc553c;font-weight:650}
+#garden .topline{flex-wrap:wrap}
+#garden #transport,#garden .toolbar{flex-wrap:wrap;gap:10px}
+#garden .toolbar button{border:1px solid #d5dae4;padding:8px 12px;border-radius:8px}
+#garden #practice,#garden #hear{border:1px solid #aeb8ca;border-radius:8px;background:#fff;color:#283654;padding:8px 14px}
+#garden #vocalCue,#pitchNote,#frequency,#instruction,#garden #feedback{color:#263654;font-variant-numeric:tabular-nums}
+#garden #vocalCue{font-size:clamp(16px,1.5vw,23px)}
+#garden .group i,#garden .group button,#garden #links button,#garden .banner,#garden #macTransport{background-color:#fff}
+#garden #links .current{box-shadow:inset 3px 0 #bb432a}
+#garden #macTransport,#garden #macTransport *{color:#273857}
+#garden #macTransport button{background:#fff}
+body #tunerPanel:not([hidden]){border-block:1px solid #d4dae5}
+body #scale{background:linear-gradient(90deg,#c04627,#f4c292 42%,#2859b0 45% 55%,#f4c292 58%,#c04627)}
+body #pin{background:#1a203a}
+body .clip{color:#20263c}
+body #modal{max-width:min(96vw,950px);border:1px solid #d4dbe7;border-radius:18px;box-shadow:0 20px 80px #14274826;padding:clamp(16px,3vw,32px)}
+body #modal::backdrop{background:#18234055}
+#voiceLab{width:min(540px,76vw);max-width:100%;overflow-wrap:anywhere}
+#voiceLab output{color:#a8311e;font-weight:650}
+#voiceLab input[type=range]{display:block;width:100%;padding:0;min-height:32px}
+#voiceLab .labDepth{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:14px;margin:20px 0}
+#voiceLab .row{gap:10px;margin:14px 0}
+#labMessage{min-height:2em;color:#344a72}
+@media(max-width:760px){
+body>section #listen,body>section #fastNoise,body>section #fastTune{grid-column:span 2;white-space:normal;font-size:12px;padding:6px 3px}
+body>section #rec{background:#b83d26;border-color:#b83d26}
+#garden #transport button,#garden .toolbar button{font-size:14px}
+#garden #transport{gap:7px}
+#voiceLab .labDepth{gap:6px}
+body #tunerPanel:not([hidden]){flex-wrap:wrap;gap:10px;padding:12px}
+}
+
+
+body>header strong{display:inline-flex;align-items:center;gap:9px;margin-right:6px}
+body>header strong svg{width:30px;height:30px}
+#garden .voiceShortcuts{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 8px}
+#garden .voiceShortcuts button,#garden #guide button.primary{border:1px solid #bc4329;border-radius:9px;padding:9px 17px;background:#fff;color:#a6341f;font-weight:650}
+#garden .voiceShortcuts button:first-child,#garden #guide button.primary,#garden .voiceShortcuts button:hover{background:#b93d24;color:#fff}
+#garden #extraMix{margin-top:16px;padding-bottom:10px}
+#garden #extraMix summary{color:#304369;cursor:pointer;font-weight:600}
+#garden #extraMix[open] summary{margin-bottom:16px}
+#garden #extraMix[open] .row{margin-block:8px}
+#garden .banner{padding-bottom:20px}
+body #tunerPanel #frequency{min-width:15ch}
+#modal #voiceLab .hot{background:#b83d26;color:white}
+#modal #voiceLab .hot:hover{background:#9c321f}
+@media(max-width:680px){
+ #garden .voiceShortcuts{gap:6px;margin-top:24px}
+ #garden .voiceShortcuts button{font-size:13px;padding:9px}
+ body>header strong{font-size:17px}
+ body>header #title{max-width:37vw}
+}
