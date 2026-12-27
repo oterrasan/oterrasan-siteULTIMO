@@ -235,3 +235,96 @@ anexá-los à sessão, o que eu evitei fazer por enquanto (gera credenciais
 sem necessidade comprovada ainda). Próximo passo real: confirmar com você
 se o `RVC-Project` (MIT, feito para poucos minutos de áudio) é a direção a
 seguir, antes de ir mais fundo.
+
+## Virada: código-fonte real recebido do Codex (via Roberto)
+
+Roberto mostrou capturas de tela do sistema real em produção
+(`grupoterrasan.com.br/earth-studio`) — muito mais rico que os 15 módulos
+de `AudioOffline.txt`. Depois de uma rodada de perguntas/respostas com o
+Codex (autorizada e supervisionada por Roberto), recebemos
+`Earthsound-1.9-fontes.zip`: 50 arquivos, integridade conferida por
+`MANIFEST.sha256` (49/49 hashes batem). Importado em
+`earth-studio/fonte-real/`, commit `72bc8e0`. **Esta é agora a base de
+trabalho real — não a reescrita simplificada em `earth-studio/engine/`,
+que fica como referência/testes, mas não é mais o alvo das correções.**
+
+Confirmado por mim, não só pela palavra do Codex: `vocalEngine` (afinação)
+e `reduceRoomNoise` (limpeza de ruído) em `web/engine.mjs`/`web/app.mjs`
+são **byte a byte idênticos** aos trechos de `work/verify19.mjs` (`diff`
+sem diferença, depois de tirar os números de linha).
+
+### Teste real, em navegador de verdade (Chromium headless)
+
+Rodei o `server.mjs` real neste sandbox e testei com microfone simulado
+(`--use-file-for-fake-audio-capture`):
+- As 15 abas abrem sem nenhum erro de JavaScript.
+- Gravação real pelo microfone simulado: funciona (tomada de 3,02s
+  adicionada).
+- Limpar ruído: completa e produz áudio.
+- Afinar gravação: completa (100% afinável, 0 cents no tom de teste).
+- Transcrever voz em MIDI: detecta a nota, abre o editor MIDI real com
+  o MIDI correto (480 PPQ).
+- Exportar mixagem: baixa um WAV estéreo real, não-silencioso.
+- Motor nativo (FFmpeg real deste sandbox, só pra teste — caminho restaurado
+  ao original depois): redução de ruído, andamento/tom independente com
+  preservação de formantes, e masterização LUFS **funcionam de verdade**
+  (tom de 3s a 1,25× virou exatamente 2,4s).
+
+Duas vezes um teste "quebrado" foi na verdade bug do MEU script de teste
+(espera incorreta), não do app — corrigido e documentado para não
+repetir o erro de aceitar uma falha sem verificar a causa.
+
+**Conclusão honesta:** o motor central (gravar/editar/afinar/limpar
+ruído/exportar/MIDI) está sólido. O que falta não é "consertar bugs
+escondidos" — é (a) visual mais moderno, (b) hospedar na nuvem o que hoje
+só roda via `Abrir Earthsound.cmd` local, e (c) os modelos que foram
+removidos desta cópia de revisão por privacidade (qwen.gguf, demucs.onnx,
+perfil de voz).
+
+### Visual modernizado (commit `b1fa9e4`)
+
+Reescrevi `web/style.css` por inteiro — fundo neutro, sombras sutis,
+gradientes leves nos clipes/canais, transições, anel de seleção em duas
+cores, foco visível. **Nenhum seletor, id, classe ou regra de layout foi
+removido ou renomeado** — só propriedades visuais mudaram. Testado de
+novo depois: 0 regressões.
+
+### Arquitetura de nuvem — plano em 3 partes, com evidência real (não suposição)
+
+Roberto quer tudo de graça e na nuvem, nunca no computador dele. Separei o
+sistema em 3 blocos pela dependência real de hardware/hospedagem:
+
+**1. Editor/mixer/gravação/afinação/limpeza de ruído em JS puro** — já
+roda 100% no navegador, sem servidor. Já funciona. Nada a hospedar.
+
+**2. Processamento nativo pesado (andamento/tom independente com
+FFmpeg+Rubber Band, mastering LUFS)** — hoje só roda via `native.mjs`
+local (`Abrir Earthsound.cmd`). **Pode ir para uma função serverless na
+própria Vercel que Roberto já usa** (mesma conta que já roda
+`api/crm.py` em produção, Python, `maxDuration: 30`). Confirmei agora,
+lendo a documentação oficial da Vercel (não por suposição):
+  - Memória: 2 GB (Hobby) / 4 GB (Pro)
+  - Duração: até 300s (Hobby) ou 800–1800s (Pro)
+  - Tamanho da função: 250 MB, **500 MB se for Python**, até 5 GB em beta
+  Um binário estático de FFmpeg (70–100 MB) cabe com folga. Este sandbox já
+  roda um FFmpeg com `--enable-librubberband` de verdade (testei:
+  redução de ruído, estiramento de tempo/tom e LUFS funcionando). Minha
+  próxima etapa concreta: empacotar isso numa função nova e isolada
+  (`api/earth-audio.py` ou similar), sem tocar em `crm.py` nem no CRM.
+
+**3. "Cantar com minha voz" (SoulX-Singer)** — verifiquei o peso real do
+modelo via API do Hugging Face: **2,82 GB** (`model.pt`). Isso **não cabe**
+numa função serverless de forma prática (carregar 2,8 GB a cada chamada
+fria é lento e aperta o limite de memória). A própria Soul-AILab já hospeda
+uma demo pública como **Hugging Face Space** (Gradio, roda até em
+"CPU Basic", nível **gratuito**) — com guia oficial de implantação
+(`DEPLOY.md`) para criar uma cópia privada própria, de graça, na nuvem.
+Esse é o caminho real e gratuito para a voz do Roberto: um Space privado
+dele, não um fork público. **Única coisa que só ele pode fazer:** criar
+uma conta gratuita no Hugging Face (2 minutos, sem cartão) — eu não posso
+criar conta em nome dele. Depois disso eu monto o Space inteiro.
+
+Separação de instrumentos (Demucs) e o assistente de letras (Qwen/Wllama)
+já rodam 100% no navegador via WebAssembly — só falta hospedar os
+arquivos dos modelos em algum lugar público e estável (tamanho ainda não
+verificado nesta sessão).
