@@ -49,7 +49,7 @@ origem e licença de qualquer modelo usado.
   a própria lógica (evita "testar o erro contra ele mesmo").
 
 Para rodar:
-- JS: `node --test earth-studio/engine/test/*.mjs` (33 testes, 0 falhas;
+- JS: `node --test earth-studio/engine/test/*.mjs` (36 testes, 0 falhas;
   inclui testes em Chromium headless via Playwright, já instalado neste
   ambiente — nenhuma instalação extra necessária)
 - Python: `cd earth-studio/engine/test && python3 -m unittest test_separate test_lyrics_plan -v`
@@ -71,12 +71,17 @@ formantes nos desvios grandes. Isto é DSP puro, sem custo, sem modelo.
 
 ## Pendências desta sessão (não acessível sem a sua máquina conectada)
 
-- Do `capture.mjs` original, a parte do **afinador ao vivo** já foi
-  reescrita e testada (`live-tuner.mjs`). Falta ainda a parte de
-  **gravação** (AudioWorklet `pcm()`) — essa é só "cola" de navegador,
-  com pouca lógica própria para testar isoladamente; será revisada e
-  limpa na próxima etapa, com verificação manual em navegador real
-  (não dá para automatizar sem navegador).
+- `capture.mjs` — gravação via AudioWorklet (`pcm()`, com parada
+  automática em `maxSeconds`) e fallback `legacyPCM()` (ScriptProcessor).
+  **Testado de verdade em Chromium headless**, gravando um `OscillatorNode`
+  no lugar do microfone (a API aceita qualquer `AudioNode`, então o teste
+  é real, não um mock da captura). **Defeito real encontrado e corrigido
+  no caminho:** o cache de `audioWorklet.addModule()` era global ao
+  módulo, não por `AudioContext` — um segundo contexto de áudio na mesma
+  sessão (ex.: depois de fechar e recriar o contexto) nunca registrava o
+  processador e `pcm()` falhava. Esse defeito **já existia no motor
+  original** (`let init` também era global). Corrigido com `WeakMap` por
+  contexto. A parte do **afinador ao vivo** já estava em `live-tuner.mjs`.
 - `audio-core.mjs` — a parte pura de `audio.mjs`: recorte/fades de clipes
   (`sectionOf`), fim do projeto, fábricas de pista/clipe, e dois
   codificadores WAV (`encodeFloatWav`, 32-bit float, edição interna sem
