@@ -2,3 +2,4 @@ PyMySQL==1.2.4
 cryptography>=46.0.5,<50
 PyJWT==2.15.1
 imageio-ffmpeg==0.8.2
+gradio_client==2.7.2

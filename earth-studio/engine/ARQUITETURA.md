@@ -527,3 +527,108 @@ real, precisa passar pelo mesmo gerador (`web18.cjs`) que produz
 `verify19.mjs`/o módulo servido por `/api/crm?action=earth_studio` — esse
 gerador não está disponível aqui. O recurso está pronto e testado na
 cópia de revisão; falta ao Codex remontar o pacote de produção com ele.
+
+### "Cantar com minha voz" passa a funcionar na nuvem, de graça, sem depender do Windows
+
+Pedido do titular: tirar a dependência do computador Windows ligado (ver
+achado acima) e fazer essa função rodar na nuvem, respeitando a regra do
+"tudo de graça".
+
+**O que já existia** (de uma etapa anterior desta mesma sessão, antes
+deste trecho): `earth-studio/cloud/voz-space/` com `app.py` (interface
+Gradio que chama `sing.py`/`restore.py`, cópias fiéis do pipeline local),
+pronta para subir como um Space privado e gratuito no Hugging Face
+("CPU Basic"). Só falta o titular criar a conta gratuita e enviar
+`models/*.onnx` + `profile.npz` (arquivos que só existem no ambiente do
+Codex) — isso continua não sendo algo que eu posso fazer por ele.
+
+**O que construí agora, para ligar o site a esse Space sem precisar
+reescrever a tela já testada do "Minha voz"**:
+
+1. `app.py`: adicionei `api_name='cantar'` à função já existente, para
+   fixar um contrato de API estável (sem isso, o nome muda se alguém
+   reordenar os componentes), e `demo.queue()`.
+2. `api/_voice_cloud.py` (novo, isolado — não mexe no CRM): fala com o
+   Space via `gradio_client`, convertendo a guia vocal (que o navegador
+   manda como PCM float32 bruto em base64 — conferi isso lendo o código
+   real do painel em `verify19.mjs`, função `guide()`) para um WAV
+   temporário usando só a biblioteca padrão do Python (`wave`/`array`,
+   sem numpy/scipy, para não inchar a função). Devolve `(None, None)`
+   quando a nuvem não está configurada — nesse caso nada muda.
+3. `api/crm.py`: a mudança real é de 8 linhas, dentro de
+   `voice_queue()`, `op=='generate'` — depois de enfileirar o pedido (do
+   jeito que já era feito), se a nuvem estiver configurada
+   (`EARTH_VOICE_SPACE_URL` definida), chama `_voice_cloud.render()`
+   **na mesma requisição**, e grava o resultado ('ok' ou 'error') direto
+   — sem precisar de um "computador" rodando 24h para buscar o pedido.
+   Também mudei o cálculo de `online` (usado pela tela já pronta para
+   decidir se o botão "Gerar canto" fica habilitado): agora é
+   "Windows conectado OU nuvem configurada", em vez de só Windows — é a
+   única forma de a tela existente (que não posso editar, só existe
+   dentro do pacote gerado) habilitar o recurso sem depender do Codex
+   recompilar nada.
+4. Aumentei `maxDuration` de `api/crm.py` de 30s para 290s (ainda dentro
+   do plano gratuito — até 300s no Hobby, como já medido nesta sessão) —
+   necessário porque agora essa função pode, de vez em quando, esperar o
+   Space terminar de cantar antes de responder.
+5. Adicionei `gradio_client==2.7.2` ao `requirements.txt` da raiz
+   (usado por todas as funções Python da Vercel). Instalado e medido:
+   cerca de 20 MB de verdade (descontando `pip`/`hf_xet`, que não
+   entram no bundle) — bem dentro do limite de 500 MB para Python.
+
+**Testado de verdade, não por suposição**, com um Space Gradio real
+rodando localmente (mesma versão exata do Gradio do `requirements.txt`
+do Space, 6.34.0) e o módulo `crm.py` real importado (não uma cópia):
+- Pedido com letra e guia vocal: WAV volta corretamente, começa com
+  `RIFF` (o `UklG` em base64 que `crm.py` já exige).
+- Pedido sem guia (melodia automática): funciona igual.
+- Nuvem não configurada: nada muda, cai no aviso de sempre ("Abra o
+  conector de canto no Windows"") — zero regressão.
+- Nuvem configurada mas o Space recusa o pedido (ex.: letra vazia):
+  termina em `state='error'`, com a mensagem do próprio Space.
+- Nuvem configurada mas inalcançável (Space fora do ar): termina em
+  `state='error'` também — não fica preso em "queued" para sempre.
+- `op=='state'` reportando `online:true` pela nuvem mesmo com o Windows
+  "desconectado" — confirma que a tela existente vai habilitar o botão
+  sem nenhuma mudança nela.
+- Descobri e corrigi, testando de verdade (não lendo a documentação do
+  gradio_client e supondo): o parâmetro certo do cliente é `token`, não
+  `hf_token`; e um arquivo de entrada de áudio precisa ser envolvido em
+  `gradio_client.handle_file(caminho)`, não passado como string crua —
+  as duas primeiras tentativas falharam exatamente como deveriam, e as
+  correções vieram do erro real, não de adivinhação.
+- Confirmado com a documentação oficial da Vercel (li agora, não
+  supus): funções Python incluem todos os arquivos do projeto por
+  padrão, sem "tree-shaking" — por isso um módulo auxiliar como
+  `_voice_cloud.py`, ao lado de `crm.py`, é empacotado automaticamente
+  quando `crm.py` o importa, sem configuração extra.
+
+**O que NÃO pude testar, e por quê, com honestidade**: a chamada real
+contra um Space de verdade no Hugging Face. Cada Space tem seu próprio
+subdomínio (`algo.hf.space`), que não está na lista de endereços
+liberados para esta sessão (só `huggingface.co` e alguns subdomínios de
+arquivo estão) — então não dá para testar daqui, mesmo depois que o
+Space existir, a não ser que esse endereço específico seja liberado
+para esta sessão. Também não sei, de verdade, quanto tempo a inferência
+real leva no hardware gratuito "CPU Basic" do Hugging Face — por isso
+usei uma folga generosa (290s) em vez de adivinhar um número menor; se
+ainda assim não for suficiente, o pedido fica preso em "queued" até
+expirar sozinho (1h) ou ser cancelado manualmente — ainda não construí
+uma nova tentativa automática para esse caso, porque seria desenhar uma
+solução para um problema que não sei se existe de verdade.
+
+**Também honesto**: o texto fixo da tela ("Windows conectado · Perfil
+de Roberto" / "Windows desconectado...") continua dizendo "Windows"
+mesmo quando é a nuvem respondendo — isso está dentro do pacote já
+compilado que só o Codex pode reabrir. Funcionalmente não muda nada (o
+botão habilita, o canto funciona), só o texto fica desatualizado até a
+próxima vez que o Codex recompilar o pacote de produção.
+
+**Para ativar, falta só o titular**: criar a conta gratuita no Hugging
+Face, subir o Space (os arquivos já estão prontos em
+`earth-studio/cloud/voz-space/`), enviar os `models/*.onnx` e o
+`profile.npz` (vindos do ambiente do Codex), e então configurar, no
+painel da Vercel, as variáveis `EARTH_VOICE_SPACE_URL` (endereço do
+Space) e, se o Space for privado, `EARTH_VOICE_SPACE_TOKEN` (token de
+acesso do Hugging Face). Nenhuma dessas etapas é algo que eu possa
+fazer em nome dele.

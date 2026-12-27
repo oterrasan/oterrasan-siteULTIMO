@@ -1,7 +1,7 @@
 {
   "functions": {
     "api/crm.py": {
-      "maxDuration": 30,
+      "maxDuration": 290,
       "excludeFiles": "{assets/**,crm/**,crm-v2/**,**/*.html,**/*.csv,**/*.sqlite*,**/*.jsonl,**/*.xlsx,**/*.zip,**/*.gz}"
     },
     "api/earth-audio.py": {

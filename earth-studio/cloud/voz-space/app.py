@@ -200,7 +200,9 @@ with gr.Blocks(title='Cantar com minha voz — Earth Studio') as demo:
         with gr.Column():
             saida = gr.Audio(label='Resultado')
             status = gr.Textbox(label='Status', interactive=False)
-    botao.click(cantar, [texto, modo, audio_guia, bpm, altura, qualidade, seed], [saida, status])
+    botao.click(cantar, [texto, modo, audio_guia, bpm, altura, qualidade, seed], [saida, status], api_name='cantar')
+
+demo.queue()
 
 if __name__ == '__main__':
     demo.launch()
