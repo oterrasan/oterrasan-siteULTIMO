@@ -256,9 +256,10 @@ class handler(BaseHTTPRequestHandler):
      valid=verify_password(password,encoded);require(valid and is_current_master(user),401,'Login ou senha incorretos.')
      c.execute('DELETE FROM login_attempts WHERE bucket=%s',(bucket,))
      c.execute('DELETE FROM sessions WHERE expires_at<UTC_TIMESTAMP()')
+     duration=2592000 if body.get('remember')=='yes' else 28800
      token=secrets.token_urlsafe(32)
-     c.execute('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(%s,%s,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 8 HOUR))',(hashlib.sha256(token.encode()).hexdigest(),user['id']))
-     return self.send(200,{'ok':True},self.cookie(token))
+     c.execute('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(%s,%s,DATE_ADD(UTC_TIMESTAMP(),INTERVAL %s SECOND))',(hashlib.sha256(token.encode()).hexdigest(),user['id'],duration))
+     return self.send(200,{'ok':True},self.cookie(token,duration))
     cookies=SimpleCookie();cookies.load(self.headers.get('Cookie',''));token=cookies['jarvis_session'].value if 'jarvis_session' in cookies else ''
     digest=hashlib.sha256(token.encode()).hexdigest()
     c.execute('SELECT u.id,u.login,u.name,u.role,u.bases FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=%s AND s.expires_at>UTC_TIMESTAMP() AND u.active=TRUE',(digest,));user=c.fetchone()

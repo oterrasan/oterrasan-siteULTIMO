@@ -36,7 +36,7 @@ async function enter(submit){
   $('msg').textContent=submit?'Entrando…':'Conferindo sessão…'
   try{
     if(submit){
-      const login=await request('login',{login:$('user').value.trim(),password:$('password').value})
+      const login=await request('login',{login:$('user').value.trim(),password:$('password').value,remember:$('remember').checked?'yes':'no'})
       $('password').value=''
       if(login.status===401){$('msg').textContent='Login ou senha incorretos.';return}
       if(login.status===429){$('msg').textContent='Muitas tentativas. Aguarde 15 minutos.';return}
@@ -53,6 +53,23 @@ async function enter(submit){
       const studio=await import(url)
       $('gate').reset()
       await studio.iniciar()
+      for(const host of [document.querySelector('#garden .topline'),document.querySelector('body > header')]){
+        if(!host)continue
+        const exit=document.createElement('button')
+        exit.textContent='Sair'
+        exit.title='Encerrar Earthsound e Jarvis neste navegador'
+        exit.onclick=async()=>{
+          if($('rec')?.disabled||$('rec')?.textContent.includes('Encerrar'))return alert('Encerre a gravação ou o afinador antes de sair.')
+          if(!confirm('Encerrar o acesso ao Earthsound e ao Jarvis neste navegador? Os projetos locais serão mantidos.'))return
+          exit.disabled=true
+          try{
+            const r=await request('logout',{})
+            if(!r.ok&&r.status!==401)throw Error()
+            location.replace('/earth-studio/')
+          }catch{exit.disabled=false;alert('Não foi possível encerrar a sessão. Tente de novo.')}
+        }
+        host.append(exit)
+      }
     }finally{URL.revokeObjectURL(url)}
   }catch{
     if($('msg'))$('msg').textContent='Não foi possível abrir o estúdio. Recarregue para tentar novamente.';else document.body.textContent='Não foi possível iniciar o Earthsound. Verifique o armazenamento do navegador e recarregue.'
