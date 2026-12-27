@@ -77,13 +77,19 @@ Verificado de verdade nesta sessão (não suposto):
   inferência (`transformers`, `librosa`, `faiss-cpu`, `soundfile`,
   `einops`, `torchaudio`) foram instaladas e importam sem erro.
 
-**Não executado** (bloqueado pelo classificador de supervisão do
-próprio Claude Code ao tentar rodar o código de inferência baixado
-sobre um áudio de teste — não contornei isso com outra ferramenta nem
-tentei de outro jeito, como as regras do agente mandam): a extração
-real de características via HuBERT e de pitch via AstraF0 sobre um
-áudio sintético, que seria o próximo passo técnico para confirmar o
-mecanismo de ponta a ponta antes de qualquer treinamento.
+**Executado e confirmado** (autorizado explicitamente por Roberto
+depois do bloqueio inicial do classificador de supervisão do Claude
+Code): extração real de características via HuBERT (Transformers) e
+de pitch via AstraF0, sobre um tom sintético de 180 Hz com vibrato
+gerado para teste (2s, 16kHz). Resultado:
+- HuBERT (v2): tensor `[1, 99, 768]`, sem nenhum NaN — formato e
+  dimensão batem com o esperado para a camada 12 do encoder.
+- AstraF0: 200 quadros de 10ms (bate exatamente com 2s/10ms), pitch
+  médio detectado nos quadros vozeados: **180,37 Hz** — o tom
+  sintético injetado era 180 Hz. O mecanismo de extração de
+  características e de pitch do RVC/AstraF0 está confirmado
+  funcionando neste ambiente, com os pesos reais baixados do Hugging
+  Face e do GitHub do AstraF0, não com nenhum mock.
 
 **O que falta, em termos honestos, para "sua voz" de verdade no
 Nível 3** (nenhuma suposição otimista aqui):
