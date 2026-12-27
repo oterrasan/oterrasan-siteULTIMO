@@ -48,8 +48,9 @@ origem e licença de qualquer modelo usado.
   Pura, sem navegador; testada contra o `unzip` real do sistema, não contra
   a própria lógica (evita "testar o erro contra ele mesmo").
 
-Para rodar: `node --test earth-studio/engine/test/*.mjs` (26 testes, 0
-falhas nesta sessão)
+Para rodar:
+- JS: `node --test earth-studio/engine/test/*.mjs` (26 testes, 0 falhas)
+- Python: `cd earth-studio/engine/test && python3 -m unittest test_separate -v` (6 testes, 0 falhas)
 
 ## Limitação real confirmada por teste (não suposição)
 
@@ -85,10 +86,17 @@ formantes nos desvios grandes. Isto é DSP puro, sem custo, sem modelo.
   é testável em navegador real, não em Node.
 - `store.mjs` depende inteiramente de `indexedDB`, só navegador — auditado,
   não reescrito ainda.
-- `separar.py` (Demucs) e `planejamento-vocal.py` foram **lidos e
-  auditados**; dependem de bibliotecas Python (onnxruntime, numpy,
-  parselmouth/cmudict) não instaladas nesta sessão — reescrita e teste
-  real dessa parte ficam para quando houver ambiente Python confirmado.
+- `separate.py` — reescrita do antigo `separar.py`, separando o driver
+  genérico de sobreposição/janelamento (`overlap_add_separate`, **testado
+  de verdade** com 6 testes em `test/test_separate.py`, incluindo
+  reconstrução exata com transformação identidade e rejeição de lacunas
+  de cobertura) da conversão específica para o modelo ONNX do Demucs
+  (`demucs_feature_transform`, portada sem alteração de lógica, **NÃO
+  validada nesta sessão** — o arquivo `modelos/demucs.onnx` não está
+  disponível aqui; qualquer mudança nessa parte precisa ser conferida
+  com o modelo real antes de produção).
+- `planejamento-vocal.py` (alinhamento de letra a uma guia de canto, usa
+  `cmudict`/`parselmouth`) foi **lido e auditado**, ainda não reescrito.
 - `atelier.js/css` (interface do Ateliê) — auditado, fica para a etapa de
   unificação visual do painel, por último na ordem combinada.
 - O motor em produção vive cifrado dentro de `api/crm.py`
