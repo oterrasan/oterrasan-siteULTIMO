@@ -393,3 +393,34 @@ ações reais nesta sessão, e o motor central do Earthsound (gravar,
 editar, afinar, limpar ruído, exportar, MIDI, arranjo, automação, pads,
 vídeo, mesa) está confirmado sólido — sem bugs reais encontrados em
 nenhuma delas.
+
+### Modal "Cantar com minha voz" (`#rtVoice`) — conferido, sem necessidade de ajuste
+
+Tinha a hipótese de que esse modal ficaria sem estilo (porque as regras
+`#voiceLab` existem só em `atelier.css`, não em `style.css`). Testado de
+verdade: o modal tem seu próprio CSS embutido em `painel-voz.js`
+(`#rtVoice`, não `#voiceLab` — esse último é um id de uma versão antiga,
+sem uso na marcação atual), autossuficiente. Captura de tela confirma
+que já está limpo e legível. **Hipótese descartada após teste — não
+precisa de ajuste.**
+
+### Bloqueio real encontrado: a tela "Ateliê" (modo simplificado) não pôde ser testada
+
+`web/atelier.html` é só um fragmento (sem `<!DOCTYPE>`, sem `<head>`,
+sem `<link>` de CSS) — precisa ser injetado numa página já aberta, com
+`atelier.css` carregado e `atelier.js` executado por cima (confirmado:
+`atelier.js` usa funções como `$`, `p`, `edit` que só existem dentro do
+escopo de `app.mjs`, sem importá-las — não é um script independente).
+**O pedaço que faz essa injeção (buscar o fragmento, acrescentar
+`atelier.css`, rodar `atelier.js`, marcar `body.classList.add('atelier')`)
+não está em nenhum arquivo desta cópia de revisão** — nem em
+`server.mjs`, nem em `app.mjs`, nem em `index.html`. Sem isso, não dá
+para abrir essa tela de verdade neste ambiente.
+
+Por isso, ainda **não mexi em `atelier.css`**: é um arquivo grande (265
+linhas, dezenas de cores quase-iguais escolhidas à mão, sem um padrão
+pequeno e reutilizável), e mudar cor sem poder ver o resultado de
+verdade seria trabalhar às cegas — exatamente o tipo de risco que não
+vale a pena correr sem necessidade. Preciso que o Codex mande esse
+pedaço que falta (o carregamento do Ateliê) para poder modernizar essa
+tela com o mesmo cuidado e teste real que usei no `style.css`.
