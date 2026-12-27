@@ -11,14 +11,14 @@ for(let j=-85;j<=85;j++){
     const wave=Math.sin(x*9+y*7+z*4)*Math.cos(y*8-z*5)+.42*Math.sin(x*21-y*17)
     ctx.lineTo(x*395*radius, y*394+radius*z*(54*wave+80*y))
   }
-  ctx.strokeStyle='hsla('+(85+42*(y+1))+',88%,'+(62-y*19)+'%,'+(.63-y*.24)+')'
+  ctx.strokeStyle='hsla('+(12+7*(y+1))+',88%,'+(44-y*12)+'%,'+(.63-y*.24)+')'
   ctx.lineWidth=1.65
   ctx.stroke()
 }
 ctx.rotate(.27)
 for(let i=-138;i<=138;i++){
   let h=(5+Math.pow(Math.sin(i*23.4),4)*125)*Math.exp(-Math.pow(i/84,2))
-  ctx.fillStyle='rgba(217,255,188,.82)'
+  ctx.fillStyle='rgba(34,49,85,.82)'
   ctx.fillRect(i*4,-h/2,1.7,h)
 }
 $('show').onclick=()=>{
