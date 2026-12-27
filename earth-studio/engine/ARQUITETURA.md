@@ -116,9 +116,24 @@ formantes nos desvios grandes. Isto é DSP puro, sem custo, sem modelo.
   de arquitetura separada, a discutir — pode ser simplificada sem perder o
   controle de acesso (ex.: servir atrás de autenticação normal, sem cifrar
   o próprio código).
-- Nível 3 (modelo de conversão de voz/síntese) — pesquisa de candidatos
-  abertos (licença, tamanho, qualidade, onde hospedar de graça) ainda não
-  iniciada nesta sessão. Primeiro pedido que será feito via Codex/Roberto:
-  levantar 2–3 opções reais (ex. projetos de conversão de voz cantada de
-  código aberto) com link, licença e requisitos de hardware, para eu
-  revisar antes de qualquer download.
+## Nível 3 — pesquisa inicial de candidatos (dados reais, via GitHub API)
+
+Levantamento feito nesta sessão com `gh api search/repositories` (dados
+verificáveis — estrelas, licença — não suposição). Nenhum modelo foi
+baixado ainda; isto é só o levantamento, para decisão informada antes de
+qualquer download.
+
+| Projeto | Licença | Estrelas | Observação |
+|---|---|---|---|
+| `RVC-Project/Retrieval-based-Voice-Conversion-WebUI` | **MIT** (permissiva) | ~39.800 | Descrição do próprio projeto: treina um modelo de voz com **até 10 minutos** de áudio — compatível com o plano de gravar amostras curtas e variadas. Candidato mais forte. |
+| `svc-develop-team/so-vits-svc` | **AGPL-3.0** (copyleft forte) | ~27.980 | Licença AGPL exige disponibilizar o código-fonte completo de qualquer serviço que o use publicamente — pode conflitar com manter partes do site fechadas. Avaliar com cuidado antes de usar. |
+| `voicepaw/so-vits-svc-fork` | licença não declarada no GitHub (NOASSERTION) | ~9.316 | Procedência de licença incerta — não usar sem confirmar. |
+
+**Pendente antes de qualquer download:** ler a documentação de hardware
+mínimo e o tamanho real dos pesos pré-treinados de cada candidato — meu
+acesso ao GitHub nesta sessão é só de busca (API de pesquisa), não leio o
+conteúdo de repositórios fora de `oterrasan/oterrasan-siteULTIMO` sem
+anexá-los à sessão, o que eu evitei fazer por enquanto (gera credenciais
+sem necessidade comprovada ainda). Próximo passo real: confirmar com você
+se o `RVC-Project` (MIT, feito para poucos minutos de áudio) é a direção a
+seguir, antes de ir mais fundo.
