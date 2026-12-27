@@ -356,3 +356,40 @@ tamanho inválido, de `op=split` (fora de escopo aqui) e de uma
 **O upload direto do navegador para o Blob (client-side) ainda não foi
 implementado** — é o próximo passo depois que o Blob estiver criado no
 projeto.
+
+**Atualização:** a primeira tentativa (pasta `api/earth-audio/` com
+`requirements.txt` próprio) quebrou o deploy de preview de verdade na
+Vercel — confirmado pelas notificações reais da PR, inclusive um commit
+seguinte sem nenhum código novo que falhou do mesmo jeito. Corrigido na
+segunda tentativa: arquivo único `api/earth-audio.py`, dependência
+somada ao `requirements.txt` da raiz (mesmo padrão já comprovado por
+`api/crm.py`). **Essa segunda versão implantou com sucesso** — confirmado
+pela própria Vercel (`"Deployment has completed"`, estado `success`).
+
+### Parte 3 — Space do Hugging Face preparado (commit `72f4887`)
+
+`earth-studio/cloud/voz-space/`: interface Gradio pronta para a voz
+clonada, reaproveitando fielmente `lyrics()`/`plan()` de `canto.py` e o
+`sing.py` original sem alteração. Testado de verdade nesta sessão (sem
+os modelos, que não estão incluídos): a partitura automática bate exatamente
+com o teste isolado anterior, e o modo com áudio-guia roda o
+rastreamento de pitch real via `parselmouth` e produz uma partitura
+plausível. Falta só colocar `models/*.onnx` e `profile.npz` (vêm do
+ambiente do Codex) — sem eles, o app mostra um aviso claro, não trava.
+
+### Abas restantes testadas (Arranjo, Automação, Pads, Vídeo)
+
+Testadas de verdade nesta sessão com ações reais, não só abrindo a aba:
+Arranjo (A–B num clipe + dividir todas no cursor), Automação (criar
+ponto de automação a 80%), Pads (vincular clipe a um pad, marcar passos,
+inserir o padrão como nova pista), Vídeo (importar um vídeo de teste de
+verdade, fechar vídeo). **Nenhum bug real encontrado** — o único erro de
+console foi o esperado e correto ("Faltam linhas de letra para marcar.")
+ao clicar em sincronizar legenda sem nenhuma letra carregada, que é a
+validação funcionando, não uma falha.
+
+Com isto, de todas as 15 abas do sistema, todas já foram testadas com
+ações reais nesta sessão, e o motor central do Earthsound (gravar,
+editar, afinar, limpar ruído, exportar, MIDI, arranjo, automação, pads,
+vídeo, mesa) está confirmado sólido — sem bugs reais encontrados em
+nenhuma delas.
