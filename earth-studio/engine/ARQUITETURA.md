@@ -42,8 +42,14 @@ origem e licença de qualquer modelo usado.
     do PSOLA atual (ver abaixo)
   - salto abrupto de oitava no afinador ao vivo não deve travar na nota antiga
 
-Para rodar: `node --test earth-studio/engine/test/*.mjs` (11 testes, 0 falhas
-nesta sessão)
+- `midi.mjs` — leitura/escrita de arquivos MIDI (SMF 0/1) e transcrição do
+  contorno de pitch em notas. Pura, sem navegador.
+- `zip.mjs` — empacotamento `.zip` sem compressão (exportação de pistas).
+  Pura, sem navegador; testada contra o `unzip` real do sistema, não contra
+  a própria lógica (evita "testar o erro contra ele mesmo").
+
+Para rodar: `node --test earth-studio/engine/test/*.mjs` (26 testes, 0
+falhas nesta sessão)
 
 ## Limitação real confirmada por teste (não suposição)
 
@@ -67,11 +73,24 @@ formantes nos desvios grandes. Isto é DSP puro, sem custo, sem modelo.
   com pouca lógica própria para testar isoladamente; será revisada e
   limpa na próxima etapa, com verificação manual em navegador real
   (não dá para automatizar sem navegador).
-- `audio.mjs`, `files.mjs`, `notes.mjs`, `store.mjs`, `separar.py`
-  (Demucs), `atelier.js/css` e `planejamento-vocal.py` foram **lidos e
-  auditados** (ver relatório da sessão), mas ainda **não reescritos**
-  aqui — ficaram para as próximas etapas, por ordem de prioridade
-  combinada com você.
+- `audio-core.mjs` — a parte pura de `audio.mjs`: recorte/fades de clipes
+  (`sectionOf`), fim do projeto, fábricas de pista/clipe, e dois
+  codificadores WAV (`encodeFloatWav`, 32-bit float, edição interna sem
+  perdas; `encodePCM16Wav`, 16-bit inteiro, para exportação/transporte —
+  compatível com a checagem `value.startswith('UklG')` do conector de voz
+  em `api/crm.py`). Testado inclusive decodificando com o cabeçalho WAV
+  real (não só comparando bytes "de olho").
+- A parte de `audio.mjs` presa a `AudioContext`/`OfflineAudioContext`
+  (grafo de mixagem, EQ, compressor, render) ainda não foi reescrita — só
+  é testável em navegador real, não em Node.
+- `store.mjs` depende inteiramente de `indexedDB`, só navegador — auditado,
+  não reescrito ainda.
+- `separar.py` (Demucs) e `planejamento-vocal.py` foram **lidos e
+  auditados**; dependem de bibliotecas Python (onnxruntime, numpy,
+  parselmouth/cmudict) não instaladas nesta sessão — reescrita e teste
+  real dessa parte ficam para quando houver ambiente Python confirmado.
+- `atelier.js/css` (interface do Ateliê) — auditado, fica para a etapa de
+  unificação visual do painel, por último na ordem combinada.
 - O motor em produção vive cifrado dentro de `api/crm.py`
   (`EARTH_PREVIEW`, AES-GCM). Não foi e não será decifrado nem alterado
   nesta auditoria. A integração do motor novo com o fluxo de login/entrega
