@@ -316,13 +316,20 @@ lendo a documentação oficial da Vercel (não por suposição):
 modelo via API do Hugging Face: **2,82 GB** (`model.pt`). Isso **não cabe**
 numa função serverless de forma prática (carregar 2,8 GB a cada chamada
 fria é lento e aperta o limite de memória). A própria Soul-AILab já hospeda
-uma demo pública como **Hugging Face Space** (Gradio, roda até em
-"CPU Basic", nível **gratuito**) — com guia oficial de implantação
-(`DEPLOY.md`) para criar uma cópia privada própria, de graça, na nuvem.
-Esse é o caminho real e gratuito para a voz do Roberto: um Space privado
-dele, não um fork público. **Única coisa que só ele pode fazer:** criar
-uma conta gratuita no Hugging Face (2 minutos, sem cartão) — eu não posso
-criar conta em nome dele. Depois disso eu monto o Space inteiro.
+uma demo pública como **Hugging Face Space** (Gradio) — com guia oficial
+de implantação (`DEPLOY.md`) para criar uma cópia privada própria.
+Esse é o caminho real para a voz do Roberto: um Space privado dele, não
+um fork público. **Única coisa que só ele pode fazer:** criar uma conta
+gratuita no Hugging Face (2 minutos, sem cartão) — eu não posso criar
+conta em nome dele. Depois disso eu monto o Space inteiro.
+
+**[Correção, ver seção "Correção importante" mais abaixo nesta mesma
+página]**: a frase acima dizia que isso rodaria em "CPU Basic, nível
+gratuito". Conferi de novo, de propósito, lendo a documentação oficial —
+e isso estava errado: criar um Space Gradio/Docker novo exige plano
+pago, com uma única exceção gratuita (ZeroGPU, limitada a 2 Spaces por
+conta). Mantenho a frase original riscada aqui, em vez de apagá-la, para
+não esconder o erro.
 
 Separação de instrumentos (Demucs) e o assistente de letras (Qwen/Wllama)
 já rodam 100% no navegador via WebAssembly — só falta hospedar os
@@ -632,3 +639,47 @@ painel da Vercel, as variáveis `EARTH_VOICE_SPACE_URL` (endereço do
 Space) e, se o Space for privado, `EARTH_VOICE_SPACE_TOKEN` (token de
 acesso do Hugging Face). Nenhuma dessas etapas é algo que eu possa
 fazer em nome dele.
+
+### Correção importante: Hugging Face mudou (ou eu errei antes) — Spaces com Gradio/Docker não são mais de graça para criar
+
+Antes, registrei aqui que um Space Gradio em hardware "CPU Basic" seria
+"de graça" para o titular criar. **Conferi de novo, lendo a documentação
+oficial direto da fonte (três páginas: spaces-overview, spaces-gpus,
+spaces-zerogpu, mais a página de preços) — e isso está errado hoje.**
+Prefiro corrigir publicamente a manter um erro escrito.
+
+Texto oficial, literal, repetido em pelo menos três páginas da própria
+Hugging Face: **"Gradio and Docker Spaces run on compute and require a
+paid plan to create: PRO for personal accounts, Team or Enterprise for
+organizations."** "CPU Basic" aparece nas tabelas como "FREE" — mas isso
+é o preço da hora de uso depois que o Space já existe; a barreira é na
+hora de CRIAR um Space Gradio/Docker num plano gratuito, não no preço do
+hardware em si.
+
+**Única exceção de graça que a própria documentação descreve**: "Free
+personal accounts in good standing [e-mail verificado, conta com mais
+de 30 dias] can still host up to 2 Gradio Spaces running on ZeroGPU."
+ZeroGPU é GPU compartilhada e dinâmica (placas Nvidia RTX Pro 6000),
+com cota diária de 5 minutos de uso de GPU por dia para conta gratuita
+— pensada para demos que usam GPU, não para rodar modelos pesados o
+tempo todo.
+
+**O que isso significa de verdade para o projeto, sem adivinhar**: o
+caminho "CPU Basic grátis" que eu havia descrito antes não está mais
+disponível para criar um Space novo numa conta pessoal gratuita. A
+exceção do ZeroGPU é o único caminho 100% gratuito que a própria
+Hugging Face documenta — mas ainda não sei (e não vou fingir que sei)
+se o pipeline do SoulX-Singer, que hoje só usa `onnxruntime` em CPU
+(sem GPU), consegue rodar dentro de um Space ZeroGPU sem precisar
+decorar nenhuma função com `@spaces.GPU` (o que, se for o caso, usaria
+só a parte de CPU do contêiner, sem gastar a cota de GPU) — isso só dá
+para confirmar testando de verdade, depois que a conta existir, o que
+só o titular pode criar.
+
+**Isso não impede o restante do trabalho já feito** (o código em
+`api/_voice_cloud.py`, a mudança em `crm.py`, o teste real de ponta a
+ponta): tudo isso continua certo e funcionando contra QUALQUER endereço
+de Gradio que venha a responder em `EARTH_VOICE_SPACE_URL` — seja um
+Space ZeroGPU gratuito, um Space PRO pago, ou até outro serviço gratuito
+fora da Hugging Face que rode Gradio (ainda não pesquisado). Só muda
+onde o Space vai morar, não o mecanismo que liga o site a ele.
