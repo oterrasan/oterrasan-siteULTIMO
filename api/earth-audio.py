@@ -1,16 +1,11 @@
-"""Earth Studio — candidato a motor nativo de áudio (FFmpeg) na nuvem.
+"""Earth Studio — motor nativo de áudio (FFmpeg) em função serverless.
 
-AINDA NÃO ESTÁ em api/ — colocar este arquivo e seu requirements.txt sob
-api/ quebrou o deploy de preview da Vercel (a implantação falhou logo
-após a mudança, inclusive em um commit seguinte que só alterou um .md,
-sem nenhum código novo — sinal de problema estrutural, não acaso).
-Hipótese ainda não confirmada: a documentação atual da Vercel para
-Python descreve um modelo novo, unificado (detecção automática de
-framework, um requirements.txt só), diferente do modelo usado por
-api/crm.py (um arquivo = uma função, convenção mais antiga); acrescentar
-um segundo requirements.txt pode ter disparado essa detecção e
-atrapalhado o crm.py. Fica aqui, fora de api/, até isso ser investigado
-e testado sem risco para o deploy real.
+Segunda tentativa: a primeira (pasta própria api/earth-audio/ com um
+requirements.txt isolado) quebrou o deploy de preview da Vercel — falhou
+inclusive num commit seguinte que só mudava um .md, sinal de causa
+estrutural, não acaso. Revertida. Esta versão usa exatamente o padrão já
+comprovado por api/crm.py: arquivo único direto em api/, dependências no
+requirements.txt da raiz do projeto (compartilhado, sem arquivo próprio).
 
 Porta fiel da lógica de earth-studio/fonte-real/outputs/Earthsound/native.mjs
 (ops edit/master/meter/encode; split fica de fora, depende de Demucs/ONNX e
