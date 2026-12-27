@@ -3,10 +3,6 @@
     "api/crm.py": {
       "maxDuration": 30,
       "excludeFiles": "{assets/**,crm/**,crm-v2/**,**/*.html,**/*.csv,**/*.sqlite*,**/*.jsonl,**/*.xlsx,**/*.zip,**/*.gz}"
-    },
-    "api/earth-audio/index.py": {
-      "maxDuration": 300,
-      "excludeFiles": "{assets/**,crm/**,crm-v2/**,**/*.html,**/*.csv,**/*.sqlite*,**/*.jsonl,**/*.xlsx,**/*.zip,**/*.gz}"
     }
   },
   "headers": [

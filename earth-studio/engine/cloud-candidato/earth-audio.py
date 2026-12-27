@@ -1,10 +1,23 @@
-"""Earth Studio — motor nativo de áudio (FFmpeg) em função serverless.
+"""Earth Studio — candidato a motor nativo de áudio (FFmpeg) na nuvem.
+
+AINDA NÃO ESTÁ em api/ — colocar este arquivo e seu requirements.txt sob
+api/ quebrou o deploy de preview da Vercel (a implantação falhou logo
+após a mudança, inclusive em um commit seguinte que só alterou um .md,
+sem nenhum código novo — sinal de problema estrutural, não acaso).
+Hipótese ainda não confirmada: a documentação atual da Vercel para
+Python descreve um modelo novo, unificado (detecção automática de
+framework, um requirements.txt só), diferente do modelo usado por
+api/crm.py (um arquivo = uma função, convenção mais antiga); acrescentar
+um segundo requirements.txt pode ter disparado essa detecção e
+atrapalhado o crm.py. Fica aqui, fora de api/, até isso ser investigado
+e testado sem risco para o deploy real.
 
 Porta fiel da lógica de earth-studio/fonte-real/outputs/Earthsound/native.mjs
 (ops edit/master/meter/encode; split fica de fora, depende de Demucs/ONNX e
 roda hoje só localmente). FFmpeg vem do pacote `imageio-ffmpeg` (PyPI, MIT),
 que empacota um binário real com os filtros necessários (afftdn, deesser,
-adeclick, rubberband, loudnorm, alimiter) — confirmado nesta auditoria.
+adeclick, rubberband, loudnorm, alimiter) — confirmado nesta auditoria,
+testado com requisições HTTP reais contra esta mesma classe `handler`.
 
 Corpo direto (sem JSON) é só para clipes curtos, dentro do limite padrão de
 corpo de requisição da Vercel (4.5 MB). Para áudio maior, o cliente envia o
