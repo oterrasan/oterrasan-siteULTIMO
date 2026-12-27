@@ -276,7 +276,11 @@ class handler(BaseHTTPRequestHandler):
     if action=='session':return self.send(200,{'user':user,'owner_menu':is_current_master(user),'bases':{b:BASES[b] for b in user['bases'] if b in BASES}})
     if action=='earth_voice':
      require(self.command=='POST' and is_current_master(user),403,'Acesso restrito ao titular.')
-     return self.voice_queue(c,body)
+     try:return self.voice_queue(c,body)
+     except pymysql.MySQLError as err:
+      if err.args and err.args[0] in (1142,1146):
+       raise APIError(503,'Fila de canto em configuração. O restante do estúdio continua disponível.')
+      raise
     if action=='earth_studio':
      require(self.command=='GET' and is_current_master(user),403,'Acesso restrito ao titular.')
      from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -495,9 +499,6 @@ class handler(BaseHTTPRequestHandler):
   op=body.get('op')
   if worker:
    require(self.command=='POST' and hmac.compare_digest(self.headers.get('Authorization',''),'Bearer '+key(b'earth-voice-node-v1').hex()),403,'Conector inválido.')
-   if op=='start':
-    c.execute("CREATE TABLE IF NOT EXISTS earth_voice_v19 (slot TINYINT PRIMARY KEY,jid VARCHAR(40) NOT NULL DEFAULT '',state VARCHAR(16) NOT NULL DEFAULT 'idle',payload MEDIUMTEXT,step INT NOT NULL DEFAULT 0,expires BIGINT NOT NULL DEFAULT 0,heartbeat BIGINT NOT NULL DEFAULT 0)")
-    c.execute("INSERT IGNORE INTO earth_voice_v19(slot) VALUES(1)")
   if worker and op in ('start','next','beat'):
    c.execute("UPDATE earth_voice_v19 SET heartbeat=%s WHERE slot=1",(now,))
   c.execute("SELECT jid,state,step,expires,heartbeat FROM earth_voice_v19 WHERE slot=1")
