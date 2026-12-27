@@ -328,3 +328,31 @@ Separação de instrumentos (Demucs) e o assistente de letras (Qwen/Wllama)
 já rodam 100% no navegador via WebAssembly — só falta hospedar os
 arquivos dos modelos em algum lugar público e estável (tamanho ainda não
 verificado nesta sessão).
+
+### Parte 2 — implementada e testada nesta sessão
+
+`api/earth-audio/index.py` (commit `728f3d4`): porta fiel de
+`native.mjs` (edit/master/meter/encode), isolada do `crm.py` (seu
+próprio `requirements.txt`, não entra no bundle do CRM). FFmpeg real via
+pacote `imageio-ffmpeg` do PyPI — testei e confirmei que traz de verdade
+`afftdn`, `deesser`, `adeclick`, `rubberband` e `loudnorm`/`alimiter`.
+
+Testado de ponta a ponta por HTTP real, contra a mesma classe que a
+Vercel chama: medição LUFS batendo com o teste anterior (-11.35
+input_i), andamento 1,25× produzindo exatamente 2,4s de saída (3s de
+entrada), masterização preservando a duração, rejeição correta de
+tamanho inválido, de `op=split` (fora de escopo aqui) e de uma
+`blob_url` de domínio não autorizado.
+
+**Dois limites reais descobertos e já resolvidos no desenho:**
+- Corpo de requisição da Vercel: só 4,5 MB por padrão. Resolvido: corpo
+  direto para clipes curtos; para áudio maior, o cliente sobe primeiro
+  para o Vercel Blob e manda só a URL — é a própria Vercel que recomenda
+  esse caminho para arquivos grandes.
+- Vercel Blob é gratuito no plano Hobby (1 GB/mês incluso, sem cobrança
+  de excedente), mas **precisa ser criado uma vez no painel da Vercel**
+  — isso só o dono da conta consegue fazer.
+
+**O upload direto do navegador para o Blob (client-side) ainda não foi
+implementado** — é o próximo passo depois que o Blob estiver criado no
+projeto.
