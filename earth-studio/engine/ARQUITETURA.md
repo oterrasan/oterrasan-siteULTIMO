@@ -49,7 +49,9 @@ origem e licença de qualquer modelo usado.
   a própria lógica (evita "testar o erro contra ele mesmo").
 
 Para rodar:
-- JS: `node --test earth-studio/engine/test/*.mjs` (26 testes, 0 falhas)
+- JS: `node --test earth-studio/engine/test/*.mjs` (29 testes, 0 falhas;
+  inclui testes em Chromium headless via Playwright, já instalado neste
+  ambiente — nenhuma instalação extra necessária)
 - Python: `cd earth-studio/engine/test && python3 -m unittest test_separate test_lyrics_plan -v`
   (16 testes, 0 falhas; requer `pip install cmudict` para os testes de letra)
 
@@ -82,9 +84,19 @@ formantes nos desvios grandes. Isto é DSP puro, sem custo, sem modelo.
   compatível com a checagem `value.startswith('UklG')` do conector de voz
   em `api/crm.py`). Testado inclusive decodificando com o cabeçalho WAV
   real (não só comparando bytes "de olho").
-- A parte de `audio.mjs` presa a `AudioContext`/`OfflineAudioContext`
-  (grafo de mixagem, EQ, compressor, render) ainda não foi reescrita — só
-  é testável em navegador real, não em Node.
+- `audio.mjs` — grafo de mixagem (EQ, compressor, eco/reverb, automação,
+  `render()` offline), usando `AudioContext`/`OfflineAudioContext`.
+  **Testado de verdade em Chromium headless (Playwright, já instalado
+  neste ambiente)**, não só "assumido como correto": 3 testes cobrindo
+  render básico, erro explícito em saída silenciosa, e a inversão de
+  clipe (`rev`) realmente invertendo o áudio, não só aceitando a opção
+  sem efeito. Ver `test/audio-graph.browser.test.mjs` +
+  `test/audio-harness.html` (sobe um servidor HTTP local só para o teste).
+  **Mudança de arquitetura deliberada:** cada clipe agora carrega seu
+  próprio `clip.buffer` (AudioBuffer), em vez de um Map global
+  `buffers`/`blobs` por id como no motor antigo — mais simples de testar
+  e sem estado global oculto. `store.mjs` (próxima etapa) precisa
+  carregar esse `buffer` ao restaurar um projeto.
 - `store.mjs` depende inteiramente de `indexedDB`, só navegador — auditado,
   não reescrito ainda.
 - `separate.py` — reescrita do antigo `separar.py`, separando o driver
