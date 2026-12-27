@@ -245,7 +245,11 @@ class handler(BaseHTTPRequestHandler):
     if action in ('agenda_feed','inbound','totals'):return self.connector(db,c,query,body)
     if action=='daily' or (action=='session' and self.headers.get('User-Agent','').startswith('vercel-cron')):return self.daily(db,c)
     if action=='customer_page':return self.customer_page(db,c,body)
-    if action=='earth_voice_node':return self.voice_queue(c,body,True)
+    if action=='earth_voice_node':
+     try:return self.voice_queue(c,body,True)
+     except pymysql.MySQLError as err:
+      code=err.args[0] if err.args and isinstance(err.args[0],int) else 0
+      raise APIError(503,'Fila de canto indisponível. Código '+str(code))
     if action=='login':
      require(self.command=='POST',405,'Método inválido.')
      login=clean(body.get('login',''),100).lower();password=clean(body.get('password',''),256)
@@ -483,16 +487,16 @@ class handler(BaseHTTPRequestHandler):
   vault=AESGCM(key(b'earth-voice-payload-v1'))
   def pack_job(value,jid):
    iv=secrets.token_bytes(12)
-   return iv+vault.encrypt(iv,json.dumps(value,separators=(',',':')).encode(),jid.encode())
+   return base64.b64encode(iv+vault.encrypt(iv,json.dumps(value,separators=(',',':')).encode(),jid.encode())).decode('ascii')
   def unpack_job(row):
-   data=bytes(row['payload'])
+   data=base64.b64decode(row['payload'])
    return json.loads(vault.decrypt(data[:12],data[12:],row['jid'].encode()))
   now=int(time.time())
   op=body.get('op')
   if worker:
    require(self.command=='POST' and hmac.compare_digest(self.headers.get('Authorization',''),'Bearer '+key(b'earth-voice-node-v1').hex()),403,'Conector inválido.')
    if op=='start':
-    c.execute("CREATE TABLE IF NOT EXISTS earth_voice_v19 (slot TINYINT PRIMARY KEY,jid VARCHAR(40) NOT NULL DEFAULT '',state VARCHAR(16) NOT NULL DEFAULT 'idle',payload MEDIUMBLOB,step INT NOT NULL DEFAULT 0,expires BIGINT NOT NULL DEFAULT 0,heartbeat BIGINT NOT NULL DEFAULT 0)")
+    c.execute("CREATE TABLE IF NOT EXISTS earth_voice_v19 (slot TINYINT PRIMARY KEY,jid VARCHAR(40) NOT NULL DEFAULT '',state VARCHAR(16) NOT NULL DEFAULT 'idle',payload MEDIUMTEXT,step INT NOT NULL DEFAULT 0,expires BIGINT NOT NULL DEFAULT 0,heartbeat BIGINT NOT NULL DEFAULT 0)")
     c.execute("INSERT IGNORE INTO earth_voice_v19(slot) VALUES(1)")
   if worker and op in ('start','next','beat'):
    c.execute("UPDATE earth_voice_v19 SET heartbeat=%s WHERE slot=1",(now,))
