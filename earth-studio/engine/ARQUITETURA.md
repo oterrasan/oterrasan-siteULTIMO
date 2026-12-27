@@ -49,7 +49,7 @@ origem e licença de qualquer modelo usado.
   a própria lógica (evita "testar o erro contra ele mesmo").
 
 Para rodar:
-- JS: `node --test earth-studio/engine/test/*.mjs` (29 testes, 0 falhas;
+- JS: `node --test earth-studio/engine/test/*.mjs` (33 testes, 0 falhas;
   inclui testes em Chromium headless via Playwright, já instalado neste
   ambiente — nenhuma instalação extra necessária)
 - Python: `cd earth-studio/engine/test && python3 -m unittest test_separate test_lyrics_plan -v`
@@ -97,8 +97,12 @@ formantes nos desvios grandes. Isto é DSP puro, sem custo, sem modelo.
   `buffers`/`blobs` por id como no motor antigo — mais simples de testar
   e sem estado global oculto. `store.mjs` (próxima etapa) precisa
   carregar esse `buffer` ao restaurar um projeto.
-- `store.mjs` depende inteiramente de `indexedDB`, só navegador — auditado,
-  não reescrito ainda.
+- `store.mjs` — persistência de projeto em IndexedDB, backup/restauração
+  em arquivo. Reescrito para a nova arquitetura (grava e restaura os
+  BYTES do áudio em WAV, nunca o `AudioBuffer`, que não é serializável).
+  **Testado de verdade com IndexedDB real em Chromium headless** (4
+  testes: salvar/carregar, chave inexistente retorna `null` em vez de
+  erro genérico, backup/restauração em arquivo, listagem).
 - `separate.py` — reescrita do antigo `separar.py`, separando o driver
   genérico de sobreposição/janelamento (`overlap_add_separate`, **testado
   de verdade** com 6 testes em `test/test_separate.py`, incluindo

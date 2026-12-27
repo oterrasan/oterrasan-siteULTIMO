@@ -1,0 +1,65 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Earthsound store — harness de teste</title></head>
+<body>
+<script type="module">
+import { createStore, clipIds } from '../store.mjs'
+import { makeTrack, makeClip } from '../audio-core.mjs'
+
+const ac = new OfflineAudioContext(1, 1, 44100) // só para decodeAudioData; não renderiza nada aqui
+
+function sineBuffer(freq, seconds, rate = 44100) {
+  const n = Math.round(rate * seconds)
+  const buf = ac.createBuffer(1, n, rate)
+  const data = buf.getChannelData(0)
+  for (let i = 0; i < n; i++) data[i] = 0.3 * Math.sin((i * 2 * Math.PI * freq) / rate)
+  return buf
+}
+
+function makeProject() {
+  const track = makeTrack('Voz')
+  const clip = makeClip('c1', 'teste', 0, 1)
+  clip.buffer = sineBuffer(440, 1)
+  track.clips.push(clip)
+  return { master: 100, bpm: 120, tracks: [track], pads: [], groups: [], compress: 0, color: 0 }
+}
+
+window.__saveAndLoad = async () => {
+  const store = createStore()
+  const project = makeProject()
+  await store.save(project, 'teste-1')
+  const loaded = await store.load('teste-1', ac)
+  const c = loaded.tracks[0].clips[0]
+  return {
+    bpm: loaded.bpm,
+    clipId: c.id,
+    hasBuffer: !!c.buffer,
+    bufferLength: c.buffer?.length,
+    firstSample: c.buffer?.getChannelData(0)[1000],
+  }
+}
+
+window.__loadMissingReturnsNull = async () => {
+  const store = createStore()
+  const loaded = await store.load('nao-existe', ac)
+  return { loaded }
+}
+
+window.__backupRoundtrip = async () => {
+  const store = createStore()
+  const project = makeProject()
+  const bytes = store.backup(project)
+  const restored = await store.restore(bytes, ac)
+  const c = restored.tracks[0].clips[0]
+  return { byteLength: bytes.length, hasBuffer: !!c.buffer, bufferLength: c.buffer?.length }
+}
+
+window.__listIncludesSaved = async () => {
+  const store = createStore()
+  await store.save(makeProject(), 'teste-list')
+  const items = await store.list()
+  return { count: items.length, keys: items.map((i) => i.key).sort() }
+}
+
+window.__harnessReady = true
+</script>
+</body></html>
