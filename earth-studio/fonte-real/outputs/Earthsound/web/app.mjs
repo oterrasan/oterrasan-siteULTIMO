@@ -10,7 +10,7 @@ const val=id=>$(id).value,num=id=>+val(id),msg=s=>$('status').textContent=s,uid=
 const act=fn=>async e=>{try{await fn(e)}catch(err){console.error(err);msg(err.message);if($('feedback'))$('feedback').textContent=err.message;if($('modal').open)$('modal').close()}}
 const on=(id,fn)=>$(id).onclick=act(fn),change=(id,fn)=>$(id).onchange=act(fn)
 const catalog=await (await fetch('/catalog.json')).json()
-function empty(){return {title:'Sessão sem título',tracks:[],bpm:96,meter:'4/4',master:85,color:0,compress:false,marks:[],pads:Array(16).fill(null),pattern:Array.from({length:16},()=>[]),lyrics:'',brief:'',draft:'',notes:'',a:0,b:8}}
+function empty(){return {title:'Sessão sem título',tracks:[],bpm:96,meter:'4/4',master:85,color:0,compress:false,marks:[],pads:Array(16).fill(null),pattern:Array.from({length:16},()=>[]),lyrics:'',brief:'',draft:'',voiceDraft:null,notes:'',a:0,b:8}}
 let p=empty(),ti=0,ci=0,pos=0,tab='Voz',undo=[],redo=[],player,recording,token=0,locked=false
 const T=()=>p.tracks[ti],C=()=>T()?.clips[ci],need=()=>{if(!C())throw Error('Selecione um clipe.');return C()}
 const beat=()=>60/p.bpm*(p.meter.endsWith('/8')?.5:1),bar=()=>beat()*parseInt(p.meter),zoom=()=>num('zoom'),snap=x=>Math.max(0,$('snap').checked?Math.round(x*4/beat())*beat()/4:x)

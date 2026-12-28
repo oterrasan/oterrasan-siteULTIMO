@@ -1235,7 +1235,7 @@ const catalog=[
   "The Photo"
 ]
 
-function empty(){return {title:'Sessão sem título',tracks:[],bpm:96,meter:'4/4',master:85,color:0,compress:false,marks:[],pads:Array(16).fill(null),pattern:Array.from({length:16},()=>[]),lyrics:'',brief:'',draft:'',notes:'',a:0,b:8}}
+function empty(){return {title:'Sessão sem título',tracks:[],bpm:96,meter:'4/4',master:85,color:0,compress:false,marks:[],pads:Array(16).fill(null),pattern:Array.from({length:16},()=>[]),lyrics:'',brief:'',draft:'',voiceDraft:null,notes:'',a:0,b:8}}
 let p=empty(),ti=0,ci=0,pos=0,tab='Voz',undo=[],redo=[],player,recording,token=0,locked=false
 const T=()=>p.tracks[ti],C=()=>T()?.clips[ci],need=()=>{if(!C())throw Error('Selecione um clipe.');return C()}
 const beat=()=>60/p.bpm*(p.meter.endsWith('/8')?.5:1),bar=()=>beat()*parseInt(p.meter),zoom=()=>num('zoom'),snap=x=>Math.max(0,$('snap').checked?Math.round(x*4/beat())*beat()/4:x)
@@ -2797,7 +2797,7 @@ initMacControl();if(link)go('sing');else lobby()
  b.onclick=()=>{
  if(recording||locked||preparing)return alert('Finalize a gravação ou o processamento em andamento.')
  stop();quiet()
- if(!el('words').value)el('words').value=(p.lyrics||'').slice(0,250)
+ el('words').value=p.voiceDraft==null?(p.lyrics||'').slice(0,250):p.voiceDraft
  if(typeof host.showModal==='function')host.showModal();else{host.setAttribute('open','');host.style.cssText+=';position:fixed;z-index:99999;top:4vh;left:0;right:0;margin:auto';host.close=()=>{host.removeAttribute('open');host.onclose()}};poll()
  }
  if(first)parent.prepend(b);else parent.append(b)
@@ -2805,6 +2805,7 @@ initMacControl();if(link)go('sing');else lobby()
 
  button(document.querySelector('body > header'),false)
  button(document.querySelector('#garden .topline'),false)
+ el('words').oninput=()=>{p.voiceDraft=el('words').value;persist()}
  const api=async(op,extra={})=>{
  const r=await fetch('/api/crm?action=earth_voice',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,...extra})})
  if(r.status===401||r.status===403)throw Error('Sua sessão expirou. Entre novamente no Earthsound.')
@@ -2879,6 +2880,7 @@ async function guide(){
  el('create').onclick=async()=>{
  if(busy||checking)return
  try{
+ if(!el('listen').hidden&&!confirm('Você ainda não salvou a tomada atual. Gerar uma nova vai substituí-la. Continuar?'))return
  const text=el('words').value.trim()
  if(!text)throw Error('Escreva a letra.')
  const guided=el('mode').value==='guide'
@@ -2892,7 +2894,7 @@ async function guide(){
  }catch(e){lock(false);say(e.message)}
  }
  el('create').disabled=true
- el('notice').textContent='Letra, guia opcional e resultado passam pelo portal via HTTPS. A última tomada é compartilhada entre seus aparelhos por até uma hora. Seus projetos ficam no navegador de cada aparelho.'
+ el('notice').textContent='Letra, guia opcional e resultado passam pelo portal via HTTPS. A última tomada é compartilhada entre seus aparelhos por até 48 horas. Seus projetos ficam no navegador de cada aparelho.'
 }
 
 
