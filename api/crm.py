@@ -525,9 +525,12 @@ class handler(BaseHTTPRequestHandler):
    else:
     value=body.get('wav','') if op=='done' else str(body.get('error',''))[:190]
     if op=='done':require(isinstance(value,str) and value.startswith('UklG') and len(value)<1600000,400,'WAV inválido.')
-    c.execute("UPDATE earth_voice_v19 SET state=%s,payload=%s,expires=%s,heartbeat=%s WHERE slot=1 AND state='running' AND jid=%s",('ok' if op=='done' else 'error',pack_job(value,jid),now+3600,now,jid))
+    c.execute("UPDATE earth_voice_v19 SET state=%s,payload=%s,expires=%s,heartbeat=%s WHERE slot=1 AND state='running' AND jid=%s",('ok' if op=='done' else 'error',pack_job(value,jid),now+172800,now,jid))
    return self.send(200,{'ok':True})
-  online=now-row['heartbeat']<85
+  windows_online=now-row['heartbeat']<85
+  import _voice_cloud
+  cloud=_voice_cloud.configured()
+  online=windows_online or cloud
   if op=='state':
    data={'state':state,'step':row['step'],'online':online,'id':jid}
    if state=='error':
@@ -545,8 +548,14 @@ class handler(BaseHTTPRequestHandler):
    req=body.get('request')
    require(isinstance(req,dict) and isinstance(req.get('text'),str) and 0<len(req['text'])<=250 and isinstance(req.get('seed'),int) and isinstance(req.get('guide',''),str) and len(req.get('guide',''))<=2560000,400,'Letra ou guia inválida.')
    new=uuid.uuid4().hex
-   c.execute("UPDATE earth_voice_v19 SET state='queued',payload=%s,jid=%s,expires=%s,step=0 WHERE slot=1 AND state NOT IN ('running','queued')",(pack_job(req,new),new,now+3600))
+   c.execute("UPDATE earth_voice_v19 SET state='queued',payload=%s,jid=%s,expires=%s,step=0 WHERE slot=1 AND state NOT IN ('running','queued')",(pack_job(req,new),new,now+172800))
    require(c.rowcount==1,409,'Outra tomada já está em andamento.')
+   if cloud:
+    wav,error=_voice_cloud.render(req)
+    if wav:
+     c.execute("UPDATE earth_voice_v19 SET state='ok',payload=%s,expires=%s,heartbeat=%s WHERE slot=1 AND state='queued' AND jid=%s",(pack_job(wav,new),now+172800,now,new))
+    elif error:
+     c.execute("UPDATE earth_voice_v19 SET state='error',payload=%s,expires=%s,heartbeat=%s WHERE slot=1 AND state='queued' AND jid=%s",(pack_job(error,new),now+172800,now,new))
    return self.send(200,{'id':new})
   if op=='cancel':
    c.execute("UPDATE earth_voice_v19 SET state='idle',payload=NULL,expires=0,step=0 WHERE slot=1 AND jid=%s",(body.get('id'),))

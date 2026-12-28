@@ -1,0 +1,60 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Earthsound engine — harness de teste</title></head>
+<body>
+<script type="module">
+import { schedule, render } from '../audio.mjs'
+import { makeTrack, makeClip } from '../audio-core.mjs'
+
+function sineBuffer(ac, freq, seconds, rate = 44100) {
+  const n = Math.round(rate * seconds)
+  const buf = ac.createBuffer(1, n, rate)
+  const data = buf.getChannelData(0)
+  for (let i = 0; i < n; i++) data[i] = 0.3 * Math.sin((i * 2 * Math.PI * freq) / rate)
+  return buf
+}
+
+window.__runBasicRenderTest = async () => {
+  const ac = new OfflineAudioContext(2, 44100, 44100)
+  const buf = sineBuffer(ac, 440, 1)
+  const track = makeTrack('Voz')
+  const clip = makeClip('c1', 'teste', 0, 1)
+  clip.buffer = buf
+  track.clips.push(clip)
+  const project = { master: 100, bpm: 120, tracks: [track], groups: [], compress: 0, color: 0 }
+  const result = await render(project, 0, 1, -1, false)
+  return { report: result.report, length: result.channels[0].length, hasNaN: result.channels[0].some((v) => !Number.isFinite(v)) }
+}
+
+window.__runSilentProjectThrows = async () => {
+  const track = makeTrack('Vazia')
+  const project = { master: 100, bpm: 120, tracks: [track], groups: [], compress: 0, color: 0 }
+  try {
+    await render(project, 0, 1, -1, false)
+    return { threw: false }
+  } catch (e) {
+    return { threw: true, message: e.message }
+  }
+}
+
+window.__runReversedClipTest = async () => {
+  const ac = new OfflineAudioContext(1, 44100 * 2, 44100)
+  // Buffer com rampa crescente (0 -> 1): se a reversão funcionar, o início do
+  // clipe invertido deve ter energia alta (próxima do fim da rampa original).
+  const n = 44100
+  const buf = ac.createBuffer(1, n, 44100)
+  const data = buf.getChannelData(0)
+  for (let i = 0; i < n; i++) data[i] = i / n
+  const track = makeTrack('Rampa')
+  const clip = makeClip('c1', 'rampa', 0, 1)
+  clip.buffer = buf
+  clip.rev = true
+  track.clips.push(clip)
+  const project = { master: 100, bpm: 120, tracks: [track], groups: [], compress: 0, color: 0 }
+  const result = await render(project, 0, 1, -1, false)
+  const samples = result.channels[0]
+  return { first: samples[100], last: samples[samples.length - 200] }
+}
+
+window.__harnessReady = true
+</script>
+</body></html>

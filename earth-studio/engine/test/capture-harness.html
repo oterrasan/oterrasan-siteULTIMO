@@ -1,0 +1,53 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Earthsound capture — harness de teste</title></head>
+<body>
+<script type="module">
+import { pcm, legacyPCM } from '../capture.mjs'
+
+window.__recordFromOscillator = async (durationMs) => {
+  const ctx = new AudioContext()
+  const osc = ctx.createOscillator()
+  osc.frequency.value = 440
+  osc.start()
+  const rec = await pcm(ctx, osc)
+  const result = await new Promise((resolve) => {
+    rec.onstop = () => resolve({ state: rec.state, frames: rec.audio[0].length, sampleRate: ctx.sampleRate, hasSignal: rec.audio[0].some((v) => Math.abs(v) > 0.01) })
+    rec.start()
+    setTimeout(() => rec.stop(), durationMs)
+  })
+  osc.stop(); await ctx.close()
+  return result
+}
+
+window.__autoStopsAtMaxSeconds = async (maxSeconds) => {
+  const ctx = new AudioContext()
+  const osc = ctx.createOscillator()
+  osc.start()
+  const rec = await pcm(ctx, osc, { maxSeconds })
+  const result = await new Promise((resolve) => {
+    rec.onstop = () => resolve({ state: rec.state, frames: rec.audio[0].length, expected: Math.round(ctx.sampleRate * maxSeconds) })
+    rec.start()
+    // não chama rec.stop(): precisa parar sozinho pelo limite de tempo
+  })
+  osc.stop(); await ctx.close()
+  return result
+}
+
+window.__legacyRecordFromOscillator = async (durationMs) => {
+  const ctx = new AudioContext()
+  const osc = ctx.createOscillator()
+  osc.frequency.value = 220
+  osc.start()
+  const rec = legacyPCM(ctx, osc)
+  const result = await new Promise((resolve) => {
+    rec.onstop = () => resolve({ frames: rec.audio[0].length, hasSignal: rec.audio[0].some((v) => Math.abs(v) > 0.01) })
+    rec.start()
+    setTimeout(() => rec.stop(), durationMs)
+  })
+  osc.stop(); await ctx.close()
+  return result
+}
+
+window.__harnessReady = true
+</script>
+</body></html>

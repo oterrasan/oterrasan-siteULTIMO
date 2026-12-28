@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+
+# Modelos de voz e perfil pessoal: só existem no ambiente do Codex/no
+# Hugging Face Space (privado), nunca neste repositório.
+earth-studio/cloud/voz-space/models/
+earth-studio/cloud/voz-space/*.npz
+earth-studio/fonte-real/local-voice/models/
+earth-studio/fonte-real/local-voice/*.npz
+*.onnx
