@@ -2685,13 +2685,31 @@ function annotate(){for(const [k,v] of Object.entries(helpMap))if($(k))$(k).titl
 annotate();new MutationObserver(annotate).observe($('tools'),{childList:true})
 
 new MutationObserver(()=>{if(!front.hidden&&!stage.hidden&&!recording&&!preparing&&/erro|falha|impossível|não consegui|sem áudio|indisponível|incompatível|download|bloquead/i.test($('status').textContent))say($('status').textContent)}).observe($('status'),{childList:true})
+let refBpm=null
 function arrangementControls(){
  return '<details open><summary>Montar uma base em camadas</summary>'+hint('Use suas notas ou gere uma ideia instrumental. Cada instrumento entra em uma pista separada. Você pode silenciar, trocar volumes e desfazer.')+
+ '<details><summary>Referência de estilo (opcional)</summary>'+
+ hint('Diga um artista, banda ou música — ou cole um link do YouTube. Isso só lê o título público, nunca baixa áudio de terceiros: o resultado é uma estimativa de andamento e clima para orientar a sua própria composição, e os campos abaixo continuam livres para ajustar.')+
+ '<label>Artista, banda ou música<input id="refText" type="text" maxlength="120" placeholder="ex.: Legião Urbana, bossa nova romântica"></label>'+
+ '<label>ou link do YouTube<input id="refLink" type="url" maxlength="300" placeholder="https://www.youtube.com/watch?v=…"></label>'+
+ row(button('refApply','Usar como referência'))+
+ '<p class="assist" id="refNote" role="status"></p></details>'+
  row(choice('arrGenre',['Balada acústica','Pop','Rock','Eletrônica','Valsa']),choice('arrSize',['4 compassos','8 compassos','16 compassos'],1),choice('arrMood',['Maior • aberto','Menor • introspectivo']),button('arrangeNow','Montar base','primary'))+'</details>'
 }
+bind('refApply',async()=>{
+ const link=val('refLink').trim(),text=val('refText').trim()
+ if(!link&&!text)throw Error('Escreva um nome ou cole um link do YouTube.')
+ $('refNote').textContent='Consultando…'
+ const body=link?{mode:'youtube',url:link}:{mode:'text',text}
+ const r=await fetch('/api/style-reference',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+ const data=await r.json()
+ if(!r.ok)throw Error(data.error||'Não foi possível consultar essa referência.')
+ $('arrGenre').value=data.style;$('arrMood').value=data.mood;refBpm=data.bpm
+ $('refNote').textContent=data.note+(data.source&&data.source.title?' Lido: "'+data.source.title+(data.source.author?'" · '+data.source.author:'"'):'')
+})
 bind('arrangeNow',async()=>{
  const style=num('arrGenre'),count=4*2**num('arrSize'),minor=num('arrMood'),beats=style===4?3:4
- const tempo=p.tracks.length?p.bpm:[76,104,112,122,90][style],dt=60/tempo
+ const tempo=p.tracks.length?p.bpm:refBpm||[76,104,112,122,90][style],dt=60/tempo
  if(count*beats*dt>65)throw Error('Escolha menos compassos para manter a base em até 65 segundos.')
  const scale=minor?[0,2,3,5,7,8,10]:[0,2,4,5,7,9,11]
  const selected=pattern.filter(n=>n!==null)
@@ -2854,6 +2872,7 @@ initMacControl();if(link)go('sing');else lobby()
  }catch(e){say(e.message);el('create').disabled=true}
  finally{checking=false;if(host.hasAttribute('open'))timer=setTimeout(poll,busy?7000:35000)}
  }
+ el('leave').hidden=false
  el('leave').onclick=()=>host.close()
  host.onclose=()=>{clearTimeout(timer);el('player').pause()}
  el('refresh').onclick=poll

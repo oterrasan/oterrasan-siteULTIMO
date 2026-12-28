@@ -75,6 +75,7 @@
  }catch(e){say(e.message);el('create').disabled=true}
  finally{checking=false;if(host.hasAttribute('open'))timer=setTimeout(poll,busy?7000:35000)}
  }
+ el('leave').hidden=false
  el('leave').onclick=()=>host.close()
  host.onclose=()=>{clearTimeout(timer);el('player').pause()}
  el('refresh').onclick=poll
