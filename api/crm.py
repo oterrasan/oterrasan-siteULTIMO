@@ -499,8 +499,6 @@ class handler(BaseHTTPRequestHandler):
   op=body.get('op')
   if worker:
    require(self.command=='POST' and hmac.compare_digest(self.headers.get('Authorization',''),'Bearer '+key(b'earth-voice-node-v1').hex()),403,'Conector inválido.')
-  if worker and op in ('start','next','beat'):
-   c.execute("UPDATE earth_voice_v19 SET heartbeat=%s WHERE slot=1",(now,))
   c.execute("SELECT jid,state,step,expires,heartbeat FROM earth_voice_v19 WHERE slot=1")
   row=c.fetchone()
   require(bool(row),503,'Inicie o conector no Windows.')
@@ -511,8 +509,25 @@ class handler(BaseHTTPRequestHandler):
   state=row['state']
   if worker:
    if op in ('start','next'):
+    # An idle poll is not proof that an in-flight render is alive.
+    if state=='running':
+     if now-row['heartbeat']<85:return self.send(200,{'ok':True})
+     c.execute("SELECT jid,payload FROM earth_voice_v19 WHERE slot=1 AND jid=%s AND state='running'",(jid,))
+     job=c.fetchone()
+     if not job:return self.send(200,{'ok':True})
+     req=unpack_job(job)
+     guard=" WHERE slot=1 AND jid=%s AND state='running' AND heartbeat=%s AND expires>%s"
+     if '_earth_retry' in req:
+      msg='O processamento foi interrompido duas vezes. Confira o Windows e tente novamente.'
+      c.execute("UPDATE earth_voice_v19 SET state='error',payload=%s,heartbeat=%s,step=0"+guard,(pack_job(msg,jid),now,jid,row['heartbeat'],now))
+      return self.send(200,{'ok':True})
+     fresh=uuid.uuid4().hex
+     c.execute("UPDATE earth_voice_v19 SET jid=%s,payload=%s,heartbeat=%s,step=0"+guard,(fresh,pack_job({'_earth_retry':req},fresh),now,jid,row['heartbeat'],now))
+     if c.rowcount:return self.send(200,{'id':fresh,'request':req})
+     return self.send(200,{'ok':True})
+    c.execute("UPDATE earth_voice_v19 SET heartbeat=%s WHERE slot=1 AND state!='running'",(now,))
     if state=='queued':
-     c.execute("UPDATE earth_voice_v19 SET state='running' WHERE slot=1 AND jid=%s AND state='queued'",(jid,))
+     c.execute("UPDATE earth_voice_v19 SET state='running',heartbeat=%s WHERE slot=1 AND jid=%s AND state='queued'",(now,jid))
      if c.rowcount:
       c.execute("SELECT jid,payload FROM earth_voice_v19 WHERE slot=1 AND jid=%s AND state='running'",(jid,))
       job=c.fetchone()
@@ -521,7 +536,7 @@ class handler(BaseHTTPRequestHandler):
    require(op in ('beat','done','fail'),400,'Comando inválido.')
    if state!='running' or body.get('id')!=jid:return self.send(200,{'cancel':True})
    if op=='beat':
-    c.execute("UPDATE earth_voice_v19 SET step=%s WHERE slot=1 AND state='running' AND jid=%s",(max(0,min(18,int(body.get('step',0)))),jid))
+    c.execute("UPDATE earth_voice_v19 SET heartbeat=%s,step=%s WHERE slot=1 AND state='running' AND jid=%s",(now,max(0,min(18,int(body.get('step',0)))),jid))
    else:
     value=body.get('wav','') if op=='done' else str(body.get('error',''))[:190]
     if op=='done':require(isinstance(value,str) and value.startswith('UklG') and len(value)<1600000,400,'WAV inválido.')
@@ -544,6 +559,7 @@ class handler(BaseHTTPRequestHandler):
    require(online,503,'Abra o conector de canto no Windows.')
    req=body.get('request')
    require(isinstance(req,dict) and isinstance(req.get('text'),str) and 0<len(req['text'])<=250 and isinstance(req.get('seed'),int) and isinstance(req.get('guide',''),str) and len(req.get('guide',''))<=2560000,400,'Letra ou guia inválida.')
+   req.pop('_earth_retry',None)
    replace_id=body.get('replaceId','')
    require(isinstance(replace_id,str) and len(replace_id)<=32,400,'Identificação inválida.')
    require(state!='ok' or (replace_id and replace_id==jid),409,'A tomada mudou. Confira a versão atual antes de substituir.' if replace_id else 'Já existe uma tomada. Atualize o painel antes de substituir.')
