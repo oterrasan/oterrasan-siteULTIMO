@@ -70,6 +70,7 @@ async function enter(submit){
         }
         host.append(exit)
       }
+      try{(await import('/earth-studio/referencias-191.js')).mount()}catch{console.warn('Laboratório vocal indisponível nesta sessão.')}
     }finally{URL.revokeObjectURL(url)}
   }catch{
     if($('msg'))$('msg').textContent='Não foi possível abrir o estúdio. Recarregue para tentar novamente.';else document.body.textContent='Não foi possível iniciar o Earthsound. Verifique o armazenamento do navegador e recarregue.'
