@@ -54,6 +54,7 @@ async function enter(submit){
       activeModule=await edit.upgrade(module)
       expression=edit
     }catch{console.warn('Expressão vocal indisponível. Afinador anterior preservado.')}
+    try{activeModule=(await import('/earth-studio/instrumentos-194.js')).upgrade(activeModule)}catch{console.warn('Instrumentos indisponíveis nesta versão.')}
     const url=URL.createObjectURL(new Blob([activeModule],{type:'text/javascript'}))
     try{
       const studio=await import(url)
@@ -78,7 +79,7 @@ async function enter(submit){
       }
       try{(await import('/earth-studio/referencias-191.js')).mount()}catch{console.warn('Laboratório vocal indisponível nesta sessão.')}
       expression?.label()
-      try{(await import('/earth-studio/inicio-193.js')).mount()}catch{console.warn('Tela inicial padrão mantida.')}
+      try{(await import('/earth-studio/inicio-193.js?v=194')).mount()}catch{console.warn('Tela inicial padrão mantida.')}
     }finally{URL.revokeObjectURL(url)}
   }catch{
     if($('msg'))$('msg').textContent='Não foi possível abrir o estúdio. Recarregue para tentar novamente.';else document.body.textContent='Não foi possível iniciar o Earthsound. Verifique o armazenamento do navegador e recarregue.'

@@ -1,0 +1,21 @@
+EARTHSOUND 1.9.4 • Banco de instrumentos
+Seleção de amostras individuais. Os arquivos de áudio foram renomeados sem alteração de seu conteúdo. A seleção e organização deste banco são disponibilizadas em CC BY-SA 3.0. Os arquivos mantêm as licenças abaixo.
+
+MP3 • FluidR3 GM de Frank Wen, conversão MIDI.js Soundfonts, Benjamin Gleitzman e colaboradores.
+https://github.com/gleitz/midi-js-soundfonts
+https://gleitz.github.io/midi-js-soundfonts/FluidR3_GM/
+CC BY 3.0 US https://creativecommons.org/licenses/by/3.0/us/
+Formato do nome — número de programa GM a partir de zero e nota MIDI.
+
+Bateria WAV • Virtuosity Drums, Versilian Studios e Karoryfer Samples. Captação overhead, três níveis selecionados. CC0.
+https://github.com/sfzinstruments/virtuosity_drums
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Percussão WAV • Notas 54, 56, 60, 61, 62. AVL Black Pearl de Glen MacArthur, 2015.
+https://www.bandshed.net/avldrumkits/
+https://bandshed.net/pdf/AVL-Drumkits%20CC-BY-SA%20License.pdf
+CC BY-SA 3.0 https://creativecommons.org/licenses/by-sa/3.0/
+A exceção definida pelo autor para músicas produzidas se aplica conforme o documento acima.
+
+Origem dos WAV https://github.com/backmeupplz/drumkit-kits
+Diretórios virtuosity-jazz e avl-black-pearl. Nomes por nota MIDI e nível de intensidade de 0 a 2.

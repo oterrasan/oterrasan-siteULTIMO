@@ -1,7 +1,7 @@
 export function mount(){
  const home=document.querySelector('#lobby'),resume=home?.querySelector('#resumeSong')
  if(!resume||home.dataset.version)return
- home.dataset.version='193'
+ home.dataset.version='194'
  const style=document.createElement('style')
  style.textContent=CSS
  document.head.append(style)
@@ -22,7 +22,7 @@ export function mount(){
   const name=resume.textContent.replace(/^Continuar\s*•\s*/,'').replace(/\s*→$/,'')
   heading.textContent=active?name:'Estúdio de áudio'
   heading.title=heading.textContent
-  kicker.textContent=(active?'PROJETO ATUAL':'EARTH 83')+'    /    ESTÚDIO 1.9.3'
+  kicker.textContent=(active?'PROJETO ATUAL':'EARTH 83')+'    /    ESTÚDIO 1.9.4'
   if(active)resume.setAttribute('aria-label','Continuar projeto '+name)
  }
  new MutationObserver(update).observe(resume,{attributes:true,attributeFilter:['hidden'],childList:true,characterData:true,subtree:true})
@@ -30,7 +30,7 @@ export function mount(){
  const labels=[['Composição','Voz e afinação','Produção'],[
  ['Nova composição','Comece com uma ideia, letra ou melodia.'],['Minha voz','Use uma gravação como ponto de partida.'],['Vozes de guia','Experimente timbres sintéticos.'],['Letras','Escreva, revise e traduza versos.'],
  ['Gravação','Cante sozinho ou sobre uma base.'],['Treino vocal','Pratique ouvido, ritmo e interpretação.'],['Afinador','Ajuste notas, vibrato e sustentação.'],['Limpeza de voz','Reduza o ruído de fundo.'],
- ['Instrumental','Monte a base da música.'],['Edição','Corte e organize os trechos.'],['Separação de pistas','Isole voz, bateria, baixo e instrumentos.'],['Masterização','Compare a mixagem com o original.']]]
+ ['Instrumentos','Ouça notas, compassos e pistas.'],['Edição','Corte e organize os trechos.'],['Separação de pistas','Isole voz, bateria, baixo e instrumentos.'],['Masterização','Compare a mixagem com o original.']]]
  home.querySelectorAll('.group h2').forEach((el,i)=>el.textContent=labels[0][i])
  home.querySelectorAll('.tile').forEach((el,i)=>{
   if(!labels[1][i])return
